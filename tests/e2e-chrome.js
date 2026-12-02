@@ -27,8 +27,10 @@ const argOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i +
 const LIVE = flag('--live');
 const TOKEN = flag('--token');
 const SHOTS = argOf('--shots');
-const PORT = Number(process.env.CDP_PORT || 9333);
-const BASE = `http://127.0.0.1:${PORT}`;
+// Port 0 by default: Chrome picks a free port and writes it to DevToolsActivePort in its fresh profile, so nothing
+// else on the machine can hold the port. CDP_PORT still pins one.
+const PORT = Number(process.env.CDP_PORT || 0);
+let BASE = ''; // set by launchChrome
 const CHROME = process.env.CHROME_PATH || [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -79,20 +81,52 @@ function cdp(wsUrl) {
   });
 }
 
-async function launchChrome() {
-  if (!CHROME) throw new Error('Chrome/Edge not found. Set CHROME_PATH.');
+// On CI runners Chrome now and then misses a 16 s start window, and with its output discarded the log only said
+// that it failed. So a try waits up to 45 s, stops as soon as Chrome exits, a second try gets a fresh profile,
+// and the tail of Chrome's stderr is printed when a try fails.
+const CHROME_START_MS = 45000;
+const CHROME_TRIES = 2;
+
+async function startChromeOnce() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kick-e2e-'));
   const proc = spawn(CHROME, [
     '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
     '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--window-size=1280,900', 'about:blank'
-  ], { stdio: 'ignore' });
-  for (let i = 0; i < 80; i++) {
-    try { const r = await fetch(`${BASE}/json/version`); if (r.ok) return proc; } catch (e) { /* not up yet */ }
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Read for the whole run, not only during start: an unread pipe fills up and stalls Chrome.
+  let stderr = '';
+  proc.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
+  let spawnError = '';
+  proc.on('error', (e) => { spawnError = e.message; });
+  const exited = () => proc.exitCode !== null || proc.signalCode !== null;
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  const deadline = Date.now() + CHROME_START_MS;
+  while (Date.now() < deadline && !exited() && !spawnError) {
+    try {
+      const port = PORT || Number(fs.readFileSync(portFile, 'utf8').split(/\r?\n/)[0]);
+      if (port) {
+        const base = `http://127.0.0.1:${port}`;
+        const r = await fetch(`${base}/json/version`, { signal: AbortSignal.timeout(2000) });
+        if (r.ok) return { proc, base };
+      }
+    } catch (e) { /* port file not written yet, or Chrome still starting */ }
     await sleep(200);
   }
+  const reason = spawnError || (exited() ? `exited with ${proc.exitCode ?? proc.signalCode}` : `no answer within ${CHROME_START_MS / 1000} s`);
   proc.kill();
-  throw new Error('Chrome DevTools did not start');
+  return { reason, stderr: stderr.trim() };
+}
+
+async function launchChrome() {
+  if (!CHROME) throw new Error('Chrome/Edge not found. Set CHROME_PATH.');
+  for (let attempt = 1; ; attempt++) {
+    const r = await startChromeOnce();
+    if (r.proc) { BASE = r.base; return r.proc; }
+    console.error(`Chrome start ${attempt}/${CHROME_TRIES} failed: ${r.reason}`);
+    if (r.stderr) console.error(r.stderr.split(/\r?\n/).slice(-20).map((l) => `  chrome| ${l}`).join('\n'));
+    if (attempt >= CHROME_TRIES) throw new Error('Chrome DevTools did not start');
+  }
 }
 
 // Opens a file:// page from `dir` as a fresh target.
