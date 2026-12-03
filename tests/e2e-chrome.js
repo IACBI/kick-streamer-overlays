@@ -108,21 +108,37 @@ async function startChromeOnce() {
       if (port) {
         const base = `http://127.0.0.1:${port}`;
         const r = await fetch(`${base}/json/version`, { signal: AbortSignal.timeout(2000) });
-        if (r.ok) return { proc, base };
+        if (r.ok) return { chrome: { proc, profile }, base };
       }
     } catch (e) { /* port file not written yet, or Chrome still starting */ }
     await sleep(200);
   }
   const reason = spawnError || (exited() ? `exited with ${proc.exitCode ?? proc.signalCode}` : `no answer within ${CHROME_START_MS / 1000} s`);
-  proc.kill();
+  await stopChrome({ proc, profile });
   return { reason, stderr: stderr.trim() };
+}
+
+// Chrome keeps files in its profile open until the browser process is gone, so wait for the exit before removing
+// the profile; rmSync's retries cover the moment Windows takes to release the files after that.
+async function stopChrome({ proc, profile }) {
+  const running = proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null;
+  if (running) {
+    const gone = new Promise((resolve) => proc.once('exit', resolve));
+    proc.kill();
+    await Promise.race([gone, sleep(10000)]);
+  }
+  try {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (e) {
+    console.error(`Could not remove the Chrome profile ${profile}: ${e.message}`);
+  }
 }
 
 async function launchChrome() {
   if (!CHROME) throw new Error('Chrome/Edge not found. Set CHROME_PATH.');
   for (let attempt = 1; ; attempt++) {
     const r = await startChromeOnce();
-    if (r.proc) { BASE = r.base; return r.proc; }
+    if (r.chrome) { BASE = r.base; return r.chrome; }
     console.error(`Chrome start ${attempt}/${CHROME_TRIES} failed: ${r.reason}`);
     if (r.stderr) console.error(r.stderr.split(/\r?\n/).slice(-20).map((l) => `  chrome| ${l}`).join('\n'));
     if (attempt >= CHROME_TRIES) throw new Error('Chrome DevTools did not start');
@@ -1114,7 +1130,7 @@ async function main() {
     if (flag('--perf')) await perfChecks();
     if (flag('--relay')) await relayChecks();
   } finally {
-    chrome.kill();
+    await stopChrome(chrome);
   }
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
