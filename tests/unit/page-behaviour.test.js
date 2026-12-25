@@ -169,6 +169,39 @@ async function testPageRelayFrames() {
   });
 }
 
+async function testPageSleep() {
+  section('Pages: loops pause while nothing is visible');
+
+  await check('info-panel and sub-train: asleep at load and after the exit has finished, awake as soon as they show', async () => {
+    let live = false;
+    const net = fakeNet((c) => {
+      if (c.url.startsWith(RELAY)) throw new TypeError('down');
+      return jsonRes({ livestream: live ? { is_live: true, viewer_count: 5, start_time: '2026-10-01 10:00:00' } : null });
+    });
+    const info = openPage('info-panel.html', { settings: S(), fetch: net.fetch });
+    const asleep = (el) => el.classList.contains('is-asleep');
+    ok(asleep(info.$('panel')), 'panel at load');
+    live = true;
+    await info.clock.advance(34000);
+    ok(!asleep(info.$('panel')) && !info.$('panel').classList.contains('is-off'), 'panel while live');
+    live = false;
+    const off = () => info.$('panel').classList.contains('is-off');
+    for (let i = 0; i < 400 && !off(); i += 1) await info.clock.advance(100);
+    ok(off() && !asleep(info.$('panel')), 'the exit still moves');
+    await info.clock.advance(600);
+    ok(asleep(info.$('panel')), 'panel after the exit');
+
+    const p = openPage('sub-train.html', { settings: S({ trenSn: 30 }) });
+    ok(asleep(p.$('bar')), 'train at load');
+    p.relay('stats', { subTimes: [{ at: p.clock.t, n: 1 }] });
+    ok(!asleep(p.$('bar')), 'train running');
+    await p.clock.advance(30100);
+    ok(p.$('bar').classList.contains('is-idle') && !asleep(p.$('bar')), 'train leaving');
+    await p.clock.advance(600);
+    ok(asleep(p.$('bar')), 'train gone');
+  });
+}
+
 async function testPageAlerts() {
   section('Pages: alerts and chat');
 
@@ -275,4 +308,4 @@ async function testPagePreviews() {
   });
 }
 
-module.exports = { testPageBars, testPageRelayFrames, testPageAlerts, testPagePreviews };
+module.exports = { testPageBars, testPageRelayFrames, testPageSleep, testPageAlerts, testPagePreviews };
