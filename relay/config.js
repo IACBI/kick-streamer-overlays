@@ -30,7 +30,8 @@ function dataDir(env) {
 function evalSetting(text, key, filename) {
   const sandbox = { window: {} };
   vm.createContext(sandbox);
-  vm.runInContext(text, sandbox, { filename, timeout: 1000 });
+  // Only meant for a file that never ends. On a PC busy with a stream, a healthy file can take a second.
+  vm.runInContext(text, sandbox, { filename, timeout: 10000 });
   return sandbox.window[key];
 }
 
