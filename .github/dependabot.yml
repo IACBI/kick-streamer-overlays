@@ -20,3 +20,11 @@ updates:
       # The types follow the oldest supported Node.js (engines: >=20), not the newest release.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Server mode stays on the Node.js 22 line; a new major is a decision, not a routine update.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
