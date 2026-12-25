@@ -34,6 +34,8 @@
   /* Ellipsis only works on a block that holds the text, not on the flex container, so the text sits in its own box. */
   .tk-text { display: block; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tk-text.ko-marquee { text-align: start; }
+  /* The scroll follows the text, not the page: an Arabic line in an English overlay is read from its start too. */
+  html body.motion-normal .tk-text.ko-marquee > span { animation-name: var(--mq-name, ko-marquee); }
   /* An announcement takes its direction from its own first letter (Arabic text in an English overlay and back). */
   #line { unicode-bidi: plaintext; }
   /* Without a scroll (low, off, reduced motion) a long line wraps to two lines; longer text is paged by the script. */
@@ -41,6 +43,8 @@
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; text-overflow: clip; width: 100%;
     font-size: 17px; line-height: 1.15; overflow-wrap: anywhere;
   }
+  /* The thin bar has room for two lines only when they are smaller. */
+  body.theme-minimal .tk-text.tk-wrap { font-size: 14px; line-height: 1.1; }
   .tk-msg.is-in { opacity: 1; transform: none; }
   .tk-msg.is-out {
     opacity: 0; transform: translateY(calc(var(--ko-rise, 8px) * -1));
@@ -64,7 +68,7 @@
 </head>
 <body>
 <div class="ko-bar" id="bar">
-  <div class="tk-msg" id="msg" aria-live="polite"><div class="tk-text" id="txt"><span id="line"></span></div></div>
+  <div class="tk-msg" id="msg" aria-live="polite"><div class="tk-text" id="txt" dir="auto"><span id="line"></span></div></div>
   <div class="tk-bar" id="progress"></div>
 </div>
 <script>
@@ -112,7 +116,10 @@
     return r.getBoundingClientRect().width;
   }
 
-  function clipped(){ return elTxt.scrollHeight > elTxt.clientHeight + 1; }
+  // Half a line of slack: the letters of some fonts reach out of the tight line box, which is not a third line.
+  function clipped(){
+    return elTxt.scrollHeight - elTxt.clientHeight > parseFloat(window.getComputedStyle(elTxt).lineHeight) / 2;
+  }
 
   // A line wider than the bar scrolls (.ko-marquee) at a fixed speed, so a longer line takes longer.
   // Without a scroll it wraps to two lines (.tk-wrap). Only touches the DOM when the state changes,
@@ -128,7 +135,8 @@
       marqueeMs = 0;
       return;
     }
-    // The scrolling span starts one bar-width to the right and leaves on the left.
+    elTxt.style.setProperty('--mq-name', window.getComputedStyle(elTxt).direction === 'rtl' ? 'ko-marquee-rtl' : 'ko-marquee');
+    // The scrolling span starts one bar-width before the edge and leaves on the other side.
     const ms = Math.round((textWidth() + elTxt.clientWidth) / MARQUEE_PX_PER_S * 1000);
     if (!elTxt.classList.contains('ko-marquee') || Math.abs(ms - marqueeMs) > 50) {
       elTxt.style.setProperty('--mq-ms', ms + 'ms');
@@ -166,7 +174,8 @@
 
   function rotating(){ return lines.length > 1 || pages.length > 1; }
 
-  // Shows a line (or one page of it) and returns how long it stays: at least duyuruSn, or one full scroll when it is longer.
+  // Shows a line (or one page of it) and returns how long it stays: duyuruSn, or for a line that scrolls
+  // the number of whole scrolls closest to it, so it is never cut in the middle of a sentence.
   function show(){
     // Reset to the hidden state below the bar with transitions off, so every line rises in from the same place.
     elMsg.style.transition = 'none';
@@ -176,7 +185,7 @@
     void elMsg.offsetWidth;
     elMsg.style.transition = '';
     elMsg.classList.add('is-in');
-    const dwell = wrapMode() ? interval : Math.max(interval, marqueeMs);
+    const dwell = marqueeMs ? Math.max(1, Math.round(interval / marqueeMs)) * marqueeMs : interval;
     K.debug({ line: (idx + 1) + '/' + lines.length, page: pages.length > 1 ? (pageIdx + 1) + '/' + pages.length : '-', scroll: marqueeMs ? marqueeMs + ' ms' : 'no' });
     elProgress.classList.remove('is-run', 'is-hide');
     if (rotating()) {

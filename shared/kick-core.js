@@ -514,13 +514,40 @@
     var start = global.performance.now(), id = null, stopped = false;
     function step(now) {
       if (stopped) return;
-      var p = Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - p, 3);
+      // The curve of --ko-ease-out, so a number and the bar it belongs to arrive together.
+      var p = Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - p, 5);
       onFrame(from + (to - from) * e);
       if (p < 1) id = global.requestAnimationFrame(step);
       else if (onDone) onDone();
     }
     id = global.requestAnimationFrame(step);
     return function cancel() { stopped = true; global.cancelAnimationFrame(id); };
+  }
+
+  // Redraws a list whose rows carry data-key: a row that was already there glides from its old place to its new one
+  // instead of jumping. Rows are read where they are seen, so an update in the middle of a glide carries on from there.
+  function slideRows(list, draw) {
+    var glide = !!list.animate && !quiet && !reducedMotion() && global.document.body.classList.contains('motion-normal');
+    var top = function (el) { return el.getBoundingClientRect().top - list.getBoundingClientRect().top; };
+    var before = new Map();
+    if (glide) {
+      list.querySelectorAll('[data-key]').forEach(function (el) {
+        before.set(el.dataset.key, { top: top(el), opacity: global.getComputedStyle(el).opacity });
+      });
+    }
+    draw();
+    if (!before.size) return;
+    var moves = [];
+    list.querySelectorAll('[data-key]').forEach(function (el) {
+      var old = before.get(el.dataset.key);
+      if (!old) return;
+      var by = old.top - top(el);
+      if (Math.abs(by) >= 0.5 || old.opacity !== '1') moves.push([el, by, old.opacity]);
+    });
+    moves.forEach(function (m) {
+      m[0].animate([{ transform: 'translateY(' + m[1] + 'px)', opacity: m[2] }, { transform: 'none', opacity: 1 }],
+        { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    });
   }
 
   // Drives the bar through a CSS variable; the stylesheet scales the fill with transform, so no layout work per frame.
@@ -620,7 +647,7 @@
       if (slot.t) clearTimeout(slot.t);
       slot.t = setTimeout(function () { slot.t = null; el.classList.remove(cls); }, ms);
     }
-    var slots = { milestone: {}, pulse: {}, shine: {} };
+    var slots = { milestone: {}, pulse: {}, shine: {}, bump: {} };
     // Writes into the existing Text node, and only when the formatted string changed.
     function writeVal(v) {
       var t = fmt(v);
@@ -682,7 +709,9 @@
           els.bar.classList.remove('ko-bump');
           once(els.bar, 'ko-milestone', 1200, slots.milestone);
         } else if (increased) {
-          restart(els.bar, 'ko-bump');
+          // One flourish at a time. A bump left on the bar would play again when the pulse or milestone that
+          // overrides it ends, and restarting one half way makes the bar snap back.
+          if (!slots.bump.t && !slots.milestone.t && !slots.pulse.t) once(els.bar, 'ko-bump', 500, slots.bump);
         }
         // Goal state waits for the count-up to finish; leaving it is immediate.
         if (!wantGoal) els.bar.classList.remove('is-goal');
@@ -712,7 +741,7 @@
     }
     function destroy() {
       if (cancel) cancel();
-      [slots.milestone, slots.pulse, slots.shine].forEach(function (sl) { if (sl.t) clearTimeout(sl.t); sl.t = null; });
+      [slots.milestone, slots.pulse, slots.shine, slots.bump].forEach(function (sl) { if (sl.t) clearTimeout(sl.t); sl.t = null; });
       cancel = null;
     }
     return { set: set, placeholder: placeholder, destroy: destroy };
@@ -1568,6 +1597,7 @@
     pct: pct,
     applyLook: applyLook,
     tween: tween,
+    slideRows: slideRows,
     setFill: setFill,
     poller: poller,
     loadFont: loadFont,

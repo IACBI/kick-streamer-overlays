@@ -57,22 +57,25 @@
   /* Peak viewers: a small tag on the panel's top edge, so the panel keeps its width. */
   #panel { position: relative; }
   #peak {
-    position: absolute; top: -9px; right: 14px; margin: 0; padding: 1px 7px; font-size: 11px; white-space: nowrap;
+    position: absolute; top: -9px; right: 14px; margin: 0; padding: 1px 7px; font-size: 13px; white-space: nowrap;
     box-shadow: 0 1px 3px rgba(0, 0, 0, .4);
     /* It rises in like the panel when the attribute is lifted, instead of popping. */
     animation: ko-rise-in var(--ko-dur-in, .5s) var(--ko-ease, cubic-bezier(.2, .8, .2, 1)) backwards;
   }
   /* Stream title (bilgiBaslik): the same kind of tag on the bottom edge, cut with an ellipsis to the panel width. */
   #title {
-    position: absolute; bottom: -9px; left: 14px; max-width: calc(100% - 28px); margin: 0; padding: 1px 7px; font-size: 11px;
+    position: absolute; bottom: -9px; left: 14px; max-width: calc(100% - 28px); margin: 0; padding: 1px 7px; font-size: 13px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box;
     box-shadow: 0 1px 3px rgba(0, 0, 0, .4);
     animation: ko-rise-in var(--ko-dur-in, .5s) var(--ko-ease, cubic-bezier(.2, .8, .2, 1)) backwards;
   }
   /* Offline the panel is invisible, so its loops only pause; the script adds this once the exit has finished. */
   .ko-panel.is-asleep * { animation-play-state: paused; }
-  /* No fresh data while live: the numbers are frozen, so the pulse stops and the panel dims. */
-  .ko-panel.is-stale:not(.is-off) { opacity: .55; }
+  /* No fresh data while live: the numbers are frozen, so the pulse stops and they dim. The plate under them
+     stays solid, or they would wash out over bright footage. */
+  .ko-panel.is-stale .ko-stat { opacity: .8; }
+  /* A narrow source: at the usual size the two-language note would wrap over the numbers. */
+  .ko-note { font-size: 11px; }
   .ko-dot { transition: background-color var(--ko-dur-out, .35s) ease, box-shadow var(--ko-dur-out, .35s) ease; }
   .ko-panel.is-stale .ko-dot { animation: none; background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
 

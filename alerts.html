@@ -32,7 +32,16 @@
   const S = K.readSettings();
   const PREVIEW = K.isPreview();
   K.applyLook(S);
-  K.loadFont(S);
+  const fontLink = K.loadFont(S);
+  // Nothing on this page shows text before the first alert, so no font would load until then and the card would
+  // change its letters and width while it enters.
+  if (fontLink && document.fonts && document.fonts.load) {
+    const loadFaces = () => {
+      const family = window.getComputedStyle(document.body).fontFamily.split(',')[0].trim();
+      ['600 16px ', '700 14px ', '800 25px '].forEach(w => document.fonts.load(w + family, 'Aa Çğİşöü').catch(() => {}));
+    };
+    if (fontLink.sheet) loadFaces(); else fontLink.addEventListener('load', loadFaces);
+  }
 
   const stage = document.getElementById('stage');
   const noteEl = document.getElementById('note');

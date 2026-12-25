@@ -22,9 +22,12 @@
   html, body{ width:100%; height:100%; overflow:hidden; background:transparent; }
   body{ padding:14px; font-family:var(--font); -webkit-font-smoothing:antialiased; }
   /* Badge art: the image is the badge, so no pill background or box shadow. */
-  .ko-badge-art{ background:none; box-shadow:none; padding:0; min-width:0; height:18px; }
+  .ko-badge-art{ background:none; box-shadow:none; padding:0; min-width:0; height:18px; color:var(--msg-text); }
   .ko-badge-art img{ height:18px; width:auto; display:block; filter:drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
   .ko-badge .ko-count{ font-size:11px; }
+  /* The feed's mask cuts everything outside its box, so the box reaches to the edges of the source: the glow and
+     shadow of a bubble end by themselves instead of in a straight line. The bubbles stay where they were. */
+  .ko-feed{ width:calc(100% + 28px); height:calc(100% + 14px); margin:0 -14px -14px; padding:0 14px 14px; }
 </style>
 </head>
 <body>
@@ -451,6 +454,13 @@
     box.remove();
   }
 
+  // Black, navy or deep red: on a dark bubble such a name needs more white than the others to stay readable.
+  function isDeep(hex){
+    const h = hex.length === 4 ? hex.replace(/[0-9a-f]/gi, '$&$&') : hex;
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 90;
+  }
+
   function addMessage(ev){
     if(!fontsReady){ heldEvents.push(ev); return; }
     const id = ev.id != null && ev.id !== '' ? String(ev.id) : '';
@@ -477,7 +487,10 @@
     user.className = 'ko-user';
     user.textContent = username;
     const color = String(ev.color || '').trim();
-    if(HEX_RE.test(color)) user.style.setProperty('--name-color', color);
+    if(HEX_RE.test(color)){
+      user.style.setProperty('--name-color', color);
+      if(isDeep(color)) user.style.setProperty('--name-mix', '22%');
+    }
     el.appendChild(user);
 
     const text = document.createElement('span');

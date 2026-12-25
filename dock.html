@@ -17,10 +17,14 @@
 <script src="shared/kick-core.js"></script>
 <style>
   :root {
+    color-scheme: dark;
     --bg: #1b1d23; --panel: #23262e; --line: #343844; --text: #e8eaef; --muted: #a3a9b6;
+    --field-line: #707789;   /* at least 3:1 against the panel and the field */
     --accent: #53fc18; --on-accent: #0b0d10; --ok: #53fc18; --warn: #fbbf24; --err: #f87171;
   }
   * { box-sizing: border-box; }
+  /* The message strip sticks to the bottom edge; a control reached with the keyboard stops above it. */
+  html { scroll-padding-bottom: 88px; }
   html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
   main { padding: 10px; display: grid; gap: 10px; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
@@ -33,6 +37,7 @@
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .5; cursor: default; }
+  button.armed { border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
   button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   #status { display: flex; align-items: center; gap: 8px; }
   #dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
@@ -40,7 +45,7 @@
   .field { display: grid; gap: 4px; flex: 1 1 90px; min-width: 0; color: var(--muted); font-size: 12px; }
   .field.grow { flex: 3 1 160px; }
   input {
-    width: 100%; min-height: 32px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line);
+    width: 100%; min-height: 32px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--field-line);
     background: var(--bg); color: var(--text); font: inherit;
   }
   input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -220,12 +225,13 @@
   const CONFIRM_MS = 4000;
   const stReset = $('st-reset');
   let armTimer = null;
-  const disarm = () => { if (armTimer !== null) clearTimeout(armTimer); armTimer = null; stReset.textContent = L('dock.stReset'); };
+  const disarm = () => { if (armTimer !== null) clearTimeout(armTimer); armTimer = null; stReset.classList.remove('armed'); stReset.textContent = L('dock.stReset'); };
   $('h-stats').textContent = L('dock.stats');
   disarm();
   stReset.addEventListener('click', (e) => {
     if (armTimer === null) {
       stReset.textContent = L('dock.sure');
+      stReset.classList.add('armed');
       armTimer = setTimeout(disarm, CONFIRM_MS);
       return;
     }

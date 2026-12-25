@@ -354,6 +354,25 @@ async function testCreateGoalBar() {
     ok(!els.bar.classes.has('is-goal'), 'goal state removed when total drops');
   });
 
+  await check('set(): a bump runs once to its end, and none is left behind for the end of a flourish', async () => {
+    const { gb, els, clock } = make({ hedefKutlama: false });
+    const bumping = () => els.bar.classes.has('ko-bump');
+    gb.set(100, 0);
+    gb.set(150, 0);
+    ok(bumping(), 'bump');
+    await clock.advance(300);
+    gb.set(160, 0);
+    await clock.advance(250);
+    ok(!bumping(), 'gone after its own 500 ms: the second gain did not start it again half way');
+    gb.set(170, 0);
+    ok(bumping(), 'the next gain bumps');
+    const m = make();
+    m.gb.set(100, 0);
+    m.gb.set(260, 0);
+    m.gb.set(270, 0);
+    ok(m.els.bar.classes.has('ko-milestone') && !m.els.bar.classes.has('ko-bump'), 'a gain during the milestone queues no bump behind it');
+  });
+
   await check('set(): hedefKutlama=false gives no milestone and no is-goal', () => {
     const { gb, els } = make({ hedefKutlama: false });
     gb.set(100, 0);

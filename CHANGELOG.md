@@ -4,6 +4,29 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- Leaderboard and recent events: rows that stay glide to their new place, and only new names fade in. Before, every update blanked the whole leaderboard for half a second.
+- The number on a goal bar arrives together with the fill instead of trailing behind it.
+- A new sub refills the sub train in one smooth move.
+- With Turkish + English labels, the leaderboard prints a count once ("10 subs") and leaves the room to the name.
+- A reached goal glows in the theme's own colour in Aurora, Holo and Ember, not in the accent colour they do not use.
+- Status notes on an overlay are white on a dark plate in every theme, and the peak viewers and stream title tags are larger.
+- When Kick data is late, the info panel dims only its numbers. The plate under them stays solid, so they stay readable over bright scenes.
+- Pastel and Paper mark the tip of the fill, so a white or yellow bar shows how far it is.
+- The studio preview fits the height of the window.
+
+### Fixed
+
+- A goal bar could jump a second time, one to two seconds after a goal or milestone, or snap back when two gains came close together.
+- Announcement bar: with animations low or off, lines in Poppins, Nunito and Roboto Mono were shown one word at a time.
+- Announcement bar: an Arabic line in an English overlay, and the other way round, scrolled in from its end. A long line is no longer cut in the middle of a scroll.
+- The first alert no longer changes its font and width while it enters.
+- Recent events: short names were cut with an ellipsis when the line was long.
+- Chat: the glow and shadow of a bubble ended in a straight line at the edge of the feed, and very dark name colours were hard to read.
+- Studio: the marks in the setup list covered their text, trying themes filled the browser's back history, and the open preview tab could be out of sight on a phone.
+- Studio and dock: the save bar and the dock's message no longer cover the button that has the keyboard focus. The dock's reset button is outlined while it waits for the second press.
+
 ## [3.3.1] - 2026-12-25
 
 ### Security

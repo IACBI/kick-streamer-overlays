@@ -27,6 +27,7 @@
     pct: pct,
     applyLook: applyLook,
     tween: tween,
+    slideRows: slideRows,
     setFill: setFill,
     poller: poller,
     loadFont: loadFont,
