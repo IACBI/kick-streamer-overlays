@@ -38,6 +38,7 @@ const RESOLVE_GAP_MS = 60 * 1000;
 const LIVE_RETRY_MS = 60 * 1000;          // the channel lookup for the live feed, when kick.com did not answer
 const DUP_MS = 2 * 60 * 1000;            // the live feed and a webhook may report the same event; the second is dropped
 const DUP_CHAT_MS = 5000;
+const DUP_BAN_MS = 10000;
 const DUP_MAX = 4000;
 const SLUG = /^[a-z0-9_-]{1,40}$/;
 const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
@@ -273,29 +274,36 @@ function createRelay(opts) {
     for (const res of Array.from(clients)) writeClient(res, frame);
   }
 
-  // The live feed and the webhooks can both report one event. Chat has an id on both; alerts are matched by what
-  // they show. Only a match from the OTHER source counts: two equal gifts in a row from one source are two gifts.
-  const seen = new Map();     // key -> { t, src }
-  function duplicate(ev, src) {
-    const t = o.now();
+  // The live feed and the webhooks can both report one event. A chat message has an id, and that decides. Alerts have
+  // no common id, and it is not documented that a chat id is the same on both feeds, so what an event shows is
+  // compared as well: a shown event waits for its copy from the OTHER source, and the first copy uses it up. Two
+  // equal messages or gifts in a row are therefore still two.
+  const shownIds = new Map();     // chat id -> the source it came from
+  const waiting = new Map();      // what it shows -> [{ t, src, id }], shown and not yet reported by the other source
+  let idsShared = false;          // one id came from both sources: from then on the text is never needed
+  function lookOf(ev) {
     const who = String(ev.username || '').toLowerCase();
-    /** @type {[string, number][]} */
-    const keys = ev.kind === 'chat'
-      ? [['msg:' + who + ':' + ev.message, DUP_CHAT_MS]]
-      : ev.kind === 'ban' ? [['ban:' + who, 10000]]
-      : ALERT_KINDS.has(ev.kind) && ev.kind !== 'reward' ? [[ev.kind + ':' + who + ':' + (ev.months || ev.count || ev.amount || ''), DUP_MS]]
-      : [];
-    if (ev.kind === 'chat' && ev.id) keys.push(['id:' + ev.id, DUP_MS]);
-    let dup = false;
-    for (const [k, win] of keys) {
-      const at = seen.get(k);
-      if (at && at.src !== src && t - at.t < win) dup = true;
-      else seen.set(k, { t, src });
-    }
-    if (seen.size > DUP_MAX) {
-      for (const [k, at] of seen) if (t - at.t >= DUP_MS) seen.delete(k);
-      for (const k of seen.keys()) { if (seen.size <= DUP_MAX / 2) break; seen.delete(k); }
-    }
+    if (ev.kind === 'chat') return { key: 'msg:' + who + ':' + ev.message, ms: DUP_CHAT_MS };
+    if (ev.kind === 'ban') return { key: 'ban:' + who, ms: DUP_BAN_MS };
+    if (!ALERT_KINDS.has(ev.kind) || ev.kind === 'reward') return null;
+    return { key: ev.kind + ':' + who + ':' + (ev.months || ev.count || ev.amount || ''), ms: DUP_MS };
+  }
+  function duplicate(ev, src) {
+    const look = lookOf(ev);
+    if (!look) return false;
+    const t = o.now();
+    const id = ev.kind === 'chat' ? ev.id : '';
+    const list = (waiting.get(look.key) || []).filter((x) => t - x.t < look.ms);
+    const known = !!id && shownIds.has(id);
+    if (known && shownIds.get(id) !== src) idsShared = true;
+    const i = known ? list.findIndex((x) => x.id === id) : id && idsShared ? -1 : list.findIndex((x) => x.src !== src);
+    const dup = known || i >= 0;
+    if (i >= 0) list.splice(i, 1);
+    // The id of a dropped copy is not kept: if the match was wrong, the message still shows when its other copy comes.
+    if (!dup) { list.push({ t, src, id }); if (id) shownIds.set(id, src); }
+    if (list.length) waiting.set(look.key, list); else waiting.delete(look.key);
+    if (waiting.size > DUP_MAX) for (const [k, l] of waiting) if (t - l[l.length - 1].t >= DUP_MS) waiting.delete(k);
+    for (const m of [waiting, shownIds]) if (m.size > DUP_MAX) for (const k of m.keys()) { m.delete(k); if (m.size <= DUP_MAX / 2) break; }
     return dup;
   }
 
