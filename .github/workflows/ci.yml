@@ -50,25 +50,49 @@ jobs:
       - name: Version in shared/kick-core.js matches package.json
         run: node tools/sync-version.js --check
 
-  browser:
+  # One runner per part: together they cover the same end-to-end tests and the same sheets as one long run.
+  browser-checks:
+    name: browser (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: e2e
+            run: node tests/e2e-chrome.js --relay
+          - part: visual-light
+            run: node tools/visual-qa.js --out qa-out --only main,lang --bgs light --gate
+          - part: visual-dark
+            run: node tools/visual-qa.js --out qa-out --only main,lang --bgs dark --gate
+          - part: visual-busy
+            run: node tools/visual-qa.js --out qa-out --only main,lang --bgs busy --gate
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Chrome end-to-end tests (offline pages, local relay, studio)
-        run: node tests/e2e-chrome.js --relay
-      - name: Visual quality gate (contrast and layout, every label language incl. right to left)
-        run: node tools/visual-qa.js --out qa-out --only main,lang --gate
+      # e2e: offline pages, local relay, studio. visual-*: contrast and layout, every label language incl. right to left.
+      - name: Run ${{ matrix.part }}
+        run: ${{ matrix.run }}
       - name: Keep the visual QA sheets when the gate fails
-        if: failure()
+        if: failure() && matrix.part != 'e2e'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: visual-qa
+          name: ${{ matrix.part }}
           path: qa-out/
           retention-days: 7
+
+  # The branch rule requires a check with this name; it passes only when every browser part passed.
+  browser:
+    needs: browser-checks
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every browser part passed
+        env:
+          RESULT: ${{ needs.browser-checks.result }}
+        run: test "$RESULT" = success
 
   relay-executable:
     runs-on: ${{ matrix.os }}
@@ -112,7 +136,11 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$h" http://127.0.0.1:8790/health)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$h" http://127.0.0.1:8790/kick/webhook)" = 401
           key=$(docker exec relay sed -E 's/.*"(.*)".*/\1/' /data/AYARLAR.relay.js)
-          ! curl -s -H "$h" http://127.0.0.1:8790/AYARLAR.relay.js | grep -qF "$key"
+          test -n "$key"
+          # Not "! curl | grep": the shell's -e ignores a negated command, so that line could never fail the step.
+          script=$(curl -sf -H "$h" http://127.0.0.1:8790/AYARLAR.relay.js)
+          test -n "$script"
+          case "$script" in *"$key"*) echo "::error::the public address hands out the access key"; exit 1 ;; esac
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$h" "http://127.0.0.1:8790/health?key=$key")" = 200
           echo "server mode checks passed"
       - name: Relay log
