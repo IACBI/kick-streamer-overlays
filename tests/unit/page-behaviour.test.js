@@ -1,7 +1,7 @@
 'use strict';
 // Overlay pages run as they are, through page-dom.js: what they show for a sequence of relay frames and polls.
 
-const { check, section, eq, ok, fakeNet, fakeClock, fakeStorage, RELAY, HEALTH, SUBS_OK } = require('./harness.js');
+const { check, section, eq, ok, fakeNet, fakeClock, fakeStorage, RELAY, HEALTH, SUBS_OK, jsonRes } = require('./harness.js');
 const { openPage } = require('./page-dom.js');
 
 const S = (over) => Object.assign({ kanal: 'x', dil: 'en', animasyon: 'off' }, over);
@@ -140,6 +140,22 @@ async function testPageRelayFrames() {
     eq(p.$('line').textContent, 'live', 'dock lines');
     p.relay('overlay', { target: 'ticker', lines: [] });
     eq(p.$('line').textContent, 'one', 'back to the own setting');
+  });
+
+  await check('info-panel: a new title from the relay is not flipped back by a poll with older Kick data', async () => {
+    let title = 'Old title';
+    const net = fakeNet((c) => (c.url.includes('/health') ? HEALTH({ live: true, channel: false }) : jsonRes({
+      livestream: { is_live: true, viewer_count: 5, start_time: '2026-10-01 10:00:00', session_title: title }
+    })));
+    const p = openPage('info-panel.html', { settings: S({ bilgiBaslik: true }), fetch: net.fetch });
+    await p.clock.advance(100);
+    eq(p.$('title').textContent, 'Old title', 'from Kick');
+    p.relay('meta', { title: 'New title' });
+    await p.clock.advance(90000);
+    eq(p.$('title').textContent, 'New title', 'held while Kick still says the old one');
+    title = 'Newer title';
+    await p.clock.advance(150000);
+    eq(p.$('title').textContent, 'Newer title', 'Kick decides again after the hold');
   });
 
   await check('sub-train: relay times are read with the relay clock, and an empty stats frame ends the train', async () => {

@@ -138,6 +138,7 @@
   let title = '';         // stream title, shown only with bilgiBaslik
   let stopRelay = null;   // from K.connectRelay, once the relay reports stream events
   let relayHold = null;   // { live, at } from the last relay stream event
+  let titleHold = null;   // { title, at } from the last relay event that named a title
 
   function setViewers(target){
     if (cancelViewers) cancelViewers();
@@ -227,6 +228,7 @@
       K.note(elNote, S, '');
       const info = K.parse.live(r.data);
       const held = relayHold && Date.now() - relayHold.at < RELAY_HOLD_MS && info.live !== relayHold.live;
+      if (titleHold && Date.now() - titleHold.at < RELAY_HOLD_MS) info.title = titleHold.title;
       if (!held) apply(info);
     } else {
       failures += 1;
@@ -252,10 +254,12 @@
   function onRelay(ev){
     if (ev.kind === 'live') {
       relayHold = { live: !!ev.live, at: Date.now() };
+      titleHold = ev.live && ev.title ? { title: ev.title, at: Date.now() } : null;
       if (ev.live) apply({ live: true, viewers: live ? viewers : 0, startMs: K.parse.time(ev.startedAt || ''), title: ev.title });
       else apply({ live: false, viewers: 0, startMs: null, title: '' });
     } else if (ev.kind === 'meta' && typeof ev.title === 'string') {
       title = ev.title;
+      titleHold = { title: title, at: Date.now() };
       showTitle();
     }
   }
