@@ -755,8 +755,6 @@ async function fillGrid(srv, dir, themes) {
   console.log('fill-grid.png written');
 }
 
-module.exports = { newPage, startServer, launchChrome, analyze, probeStats, traceStart, traceStop, compositedAnimations, OVERLAYS, THEMES, MODES, LONG_LINE, sleep, auditVariants };
-
 // ---------------------------------------------------------------- scenarios
 
 const CHAT_USERS = [
