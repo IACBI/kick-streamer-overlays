@@ -7,6 +7,11 @@ const { openPage } = require('./page-dom.js');
 const S = (over) => Object.assign({ kanal: 'x', dil: 'en', animasyon: 'off' }, over);
 const CELEBRATION = ['ko-goal-pulse', 'ko-milestone', 'ko-bump'];
 const calm = (el, label) => CELEBRATION.forEach((c) => ok(!el.classList.contains(c), label + ': no ' + c));
+// Celebration classes are removed again after a second, so the page is looked at right when the value arrives.
+async function until(p, done, label) {
+  for (let i = 0; i < 6000; i += 1) { if (done()) return; await p.clock.advance(100); }
+  throw new Error(label + ' never came');
+}
 
 async function testPageBars() {
   section('Pages: goal bars');
@@ -42,8 +47,7 @@ async function testPageBars() {
     const p = openPage('follower-bar.html', { settings: S({ takipciYedek: 10 }), fetch: net.fetch });
     await p.clock.advance(100);
     eq(p.$('cur').textContent, '10', 'fallback');
-    await p.clock.advance(70000);
-    eq(p.$('cur').textContent, '1,200', 'real count');
+    await until(p, () => p.$('cur').textContent === '1,200', 'real count');
     calm(p.$('bar'), 'first real count');
   });
 
@@ -60,10 +64,9 @@ async function testPageBars() {
       await p.clock.advance(100);
       eq(at(value).textContent, '20', page + ': manual count first');
       up = true;
-      await p.clock.advance(6 * 60 * 1000);
-      eq(at(value).textContent, '150', page + ': live count');
-      eq(at(delta).hidden, true, page + ': no session gain');
+      await until(p, () => at(value).textContent === '150', page + ': live count');
       calm(row, page);
+      eq(at(delta).hidden, true, page + ': no session gain');
     }
   });
 }
