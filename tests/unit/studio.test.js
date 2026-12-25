@@ -439,6 +439,8 @@ async function testStudio() {
     s.doc.querySelectorAll('.st-card-size').forEach((el) => ok(el.querySelector('bdi') && ltr(el.querySelector('bdi')), 'size chip'));
     const texts = JSON.parse(fs.readFileSync(path.join(ROOT, 'i18n', 'studio', 'ar.json'), 'utf8')).ui;
     eq(Object.keys(texts).filter((k) => /\d ×/.test(texts[k].replace(/\u2066\d+ × \d+\u2069/g, ''))), [], 'sizes inside sentences are isolated');
+    const paths = (text) => text.replace(/\u2066[^\u2069]*\u2069/g, '').match(/(?:^|[^\w/])\/\w|\w\/(?!\w)/);
+    eq(Object.keys(texts).filter((k) => paths(texts[k])), [], 'a path that starts or ends with a slash is isolated');
   });
 
   await check('studio: a button that is disabled during a request gets the keyboard focus back', async () => {
