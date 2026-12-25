@@ -22,7 +22,8 @@ const FIXTURE_DIR = path.join(__dirname, '..', 'fixtures');
 
 const OVERLAY_PAGES = ['follower-bar.html', 'subscriber-bar.html', 'combined-bar.html', 'info-panel.html', 'chat.html', 'countdown.html', 'ticker.html', 'alerts.html', 'events.html', 'leaderboard.html', 'kicks-bar.html', 'sub-train.html'];
 
-// The studio is a configurator: it generates AYARLAR.js, so it does not load the settings scripts.
+// The studio is a configurator: it reads AYARLAR.js only to know what its links may leave out, and loads no other
+// settings script.
 const STUDIO_PAGE = 'studio.html';
 
 // Dummy client values, accepted only by the mock. They are not Kick credentials.

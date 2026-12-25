@@ -41,7 +41,7 @@ Thanks for helping make the pack better. This project is by 𝓐.𝓒.𝓑 and f
 | `relay/log.js` | Text or JSON log lines (`RELAY_LOG_FORMAT`). |
 | `relay/sea-main.js` | Entry of the relay executable: starts the relay, or `subscribe` / `setup`. |
 | `tests/run.js` | Runs the unit tests in order and prints the summary. |
-| `tests/unit/` | The unit tests, one file per area (`lang`, `core`, `kick`, `core-v23`, `relay-client`, `pages`), and `harness.js` with the shared loader, fakes and checks. They load the real `shared/kick-core.js` and check the overlay and studio pages. |
+| `tests/unit/` | The unit tests, one file per area (`lang`, `core`, `kick`, `core-v23`, `relay-client`, `pages`, `page-behaviour`, `studio`), `harness.js` with the shared loader, fakes and checks, and `page-dom.js`, a small DOM that runs the scripts of a page. They load the real `shared/kick-core.js` and check the overlay and studio pages. |
 | `tests/relay-test.js` | Relay tests. They run the relay against a local mock of Kick's API. |
 | `tests/e2e-chrome.js`, `tests/mock-kick-api.js`, `tests/fixtures/` | Browser tests, the local Kick mock, sample API responses and webhook bodies. |
 | `tests/relay-binary-test.js` | Starts the built relay executable from an empty folder and checks it. |
