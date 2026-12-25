@@ -142,6 +142,18 @@ async function testPageRelayFrames() {
     eq(p.$('line').textContent, 'one', 'back to the own setting');
   });
 
+  await check('events and leaderboard: a stats frame with nothing in it after a reconnect empties them', () => {
+    const full = { recent: [{ kind: 'follow', name: 'Mia', at: 5 }], topGifters: [{ name: 'Alex', count: 3 }] };
+    for (const page of ['events.html', 'leaderboard.html']) {
+      const p = openPage(page, { settings: S() });
+      const rows = (cls) => p.$('list').querySelectorAll(cls).length;
+      p.relay('stats', full);
+      eq([rows('.ko-item'), rows('.ko-empty')], [1, 0], page + ' filled');
+      p.relay('stats', { totals: {}, recent: [], topGifters: [], topKicks: [], subTimes: [] });
+      eq([rows('.ko-item'), rows('.ko-empty')], [0, 1], page + ' after the reset');
+    }
+  });
+
   await check('info-panel: a new title from the relay is not flipped back by a poll with older Kick data', async () => {
     let title = 'Old title';
     const net = fakeNet((c) => (c.url.includes('/health') ? HEALTH({ live: true, channel: false }) : jsonRes({
