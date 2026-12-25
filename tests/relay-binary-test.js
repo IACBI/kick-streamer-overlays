@@ -96,6 +96,10 @@ async function main() {
       await reader.cancel();
     }
 
+    // RELAY_OPEN=0, or this would open the running studio in a real browser.
+    const second = spawnSync(exe, [], { cwd: dir, env: { ...baseEnv, RELAY_OPEN: '0', RELAY_WEBHOOK_PORT: String(webhookPort), RELAY_EVENTS_PORT: String(eventsPort) }, encoding: 'utf8', timeout: 30000 });
+    check('a second start says the relay is already running and where its studio is', second.status === 1 && second.stderr.includes(`already running. Its studio: ${base}/`), second.stderr);
+
     const lines = out.split('\n').filter(Boolean);
     let parsed = [];
     try { parsed = lines.map((l) => JSON.parse(l)); } catch (e) { parsed = []; }

@@ -7,15 +7,17 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { ROOT, readSetting, normalizeSlug } = require('./config.js');
+const { ROOT, dataDir, evalSetting, readSetting, normalizeSlug } = require('./config.js');
 const { createKickApi } = require('./kick-api.js');
+const { createSite } = require('./site.js');
 
 const LOCAL_FILE = 'AYARLAR.local.js';
 const PUBLIC_FILE = 'AYARLAR.js';
 const CRED = /^[^\s"'`\\]{1,400}$/;
 const SLUG = /^[a-z0-9_-]{1,40}$/;
-// The kanal line of AYARLAR.js as shipped; the rest of the file (comments included) is left as it is.
-const KANAL_LINE = /^(\s*kanal\s*:\s*)(["'])[^"'\n]*\2/m;
+// The channel line of AYARLAR.js, as shipped (channel:), as the studio saves it ("channel":) or in an older file
+// (kanal:, which wins when a file has both). The rest of the file, comments included, is left as it is.
+const CHANNEL_LINES = ['kanal', 'channel'].map((key) => new RegExp(`^(\\s*(["']?)${key}\\2\\s*:\\s*)(["'])[^"'\\n]*\\3`, 'm'));
 
 /**
  * Writes the credentials into AYARLAR.local.js, keeping any other keys already there. The file is rewritten as
@@ -30,21 +32,34 @@ function saveCredentials(root, creds) {
   const next = Object.assign({}, typeof current === 'object' ? current : {}, { kickClientId: creds.id, kickClientSecret: creds.secret });
   const text = '// Kick app credentials. Private: never share or commit this file (.gitignore lists it).\n'
     + `window.KICK_OVERLAY_YEREL = ${JSON.stringify(next, null, 2)};\n`;
+  fs.mkdirSync(root, { recursive: true });
   fs.writeFileSync(file, text, { mode: 0o600 });
 }
 
+const channelOf = (pub) => normalizeSlug(pub && (pub.kanal !== undefined ? pub.kanal : pub.channel));
+
 /**
- * Sets kanal in AYARLAR.js in place. Returns false when the file has no kanal line to change.
+ * Saves the channel in AYARLAR.js. Its line is changed in place when there is one. A file without it, or no file, is
+ * written the way the studio saves it, with every other setting kept and the old file as AYARLAR.backup.js.
+ * Returns false, and changes nothing, when the file has an error in it.
  * @param {string} root
  * @param {string} slug
  */
 function saveChannel(root, slug) {
   const file = path.join(root, PUBLIC_FILE);
-  let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return false; }
-  if (!KANAL_LINE.test(text)) return false;
-  fs.writeFileSync(file, text.replace(KANAL_LINE, (m, head) => `${head}"${slug}"`));
-  return true;
+  let text = '', current;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return false; }
+  try { current = evalSetting(text, 'KICK_OVERLAY_AYARLAR', file) || {}; } catch (e) { return false; }
+  for (const line of CHANNEL_LINES) {
+    const next = text.replace(line, (m, head) => `${head}"${slug}"`);
+    // The line may sit in a comment, so what the changed file really says is checked before it is written.
+    let ok;
+    try { ok = next !== text && channelOf(evalSetting(next, 'KICK_OVERLAY_AYARLAR', file)) === slug; } catch (e) { ok = false; }
+    if (ok) { fs.writeFileSync(file, next); return true; }
+  }
+  const settings = Object.assign({}, current, { kanal: slug });
+  delete settings.channel;
+  return createSite({ siteRoot: ROOT, configRoot: root, accessKey: () => '' }).writePublic(settings).ok;
 }
 
 /**
@@ -54,11 +69,12 @@ function saveChannel(root, slug) {
  * @returns {Promise<boolean>} true when the settings were saved
  */
 async function runSetup(io) {
-  const o = Object.assign({ root: ROOT, env: process.env, fetchImpl: globalThis.fetch }, io);
+  const o = Object.assign({ root: '', env: process.env, fetchImpl: globalThis.fetch }, io);
+  o.root = o.root || dataDir(o.env);
   const say = o.say;
   let pub;
   try { pub = readSetting(path.join(o.root, PUBLIC_FILE), 'KICK_OVERLAY_AYARLAR') || {}; } catch (e) { pub = {}; }
-  const known = normalizeSlug(pub.kanal !== undefined ? pub.kanal : pub.channel);
+  const known = channelOf(pub);
 
   say('Kick relay setup');
   say('You need a Kick app: kick.com/settings/developer -> Create app. Its Client ID and Client Secret are on the app page.');
@@ -104,8 +120,8 @@ async function runSetup(io) {
   saveCredentials(o.root, { id, secret });
   say(`Saved the app credentials to ${LOCAL_FILE} (private, git-ignored).`);
   if (slug !== known) {
-    if (saveChannel(o.root, slug)) say(`Set kanal to "${slug}" in ${PUBLIC_FILE}.`);
-    else say(`Could not find the kanal line in ${PUBLIC_FILE}: set kanal: "${slug}" there yourself.`);
+    if (saveChannel(o.root, slug)) say(`Set channel to "${slug}" in ${PUBLIC_FILE}.`);
+    else say(`${PUBLIC_FILE} could not be changed (it may have a typing error): set channel: "${slug}" there yourself.`);
   }
   if (o.env.KICK_CLIENT_ID || o.env.KICK_CLIENT_SECRET) say('Note: KICK_CLIENT_ID / KICK_CLIENT_SECRET are set in this shell and win over the saved file.');
   say('');

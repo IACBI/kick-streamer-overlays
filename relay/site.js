@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { readSetting } = require('./config.js');
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -86,15 +87,6 @@ function keyScriptAllowed(req) {
   const ref = req.headers.referer;
   if (!ref) return true;
   try { return LOOPBACK_NAME.test(new URL(ref).hostname); } catch (e) { return false; }
-}
-
-// Reads window.<name> from a classic settings file without running it in the relay's own context.
-function readWindowValue(file, name) {
-  if (!fs.existsSync(file)) return undefined;
-  const sandbox = { window: {} };
-  vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file, timeout: 1000 });
-  return sandbox.window[name];
 }
 
 // kick-core.js under Node, for the same normalization the overlays apply. Loaded once, on first use.
@@ -204,7 +196,7 @@ function createSite(o) {
   }
 
   function readPublic() {
-    const v = readWindowValue(publicFile(), 'KICK_OVERLAY_AYARLAR');
+    const v = readSetting(publicFile(), 'KICK_OVERLAY_AYARLAR');
     return isPlainObject(v) ? v : {};
   }
 
@@ -222,8 +214,10 @@ function createSite(o) {
     const aliasOf = core.aliases();
     Object.keys(aliasOf).forEach((name) => { if (Object.hasOwn(raw, name)) known[name] = raw[name]; });
     keys.forEach((k) => { if (Object.hasOwn(raw, k)) known[k] = raw[k]; });
-    // relayAdresi is local-only and kept from the file: a page served here already talks to this relay.
-    const before = readPublic();
+    // The addresses are not the studio's to set (a page served here already talks to this relay), so they are kept from
+    // the old file. One with a syntax error counts as empty: saving is how the studio repairs it.
+    let before = {};
+    try { before = readPublic(); } catch (e) { /* kept as the backup file */ }
     const s = core.normalize(known), d = core.normalize({});
     // Written with the English names, which every reader accepts; the Turkish ones still work in hand-written files.
     const en = {};
@@ -233,6 +227,7 @@ function createSite(o) {
     keys.forEach((k) => { if (s[k] !== d[k]) out[en[k] || k] = s[k]; });
     const relay = typeof before.relayAdresi === 'string' ? before.relayAdresi : before.relayAddress;
     if (typeof relay === 'string') out.relayAddress = relay;
+    for (const k of ['apiBase', 'tokenBase']) if (typeof before[k] === 'string') out[k] = before[k];
     const text = '// Kick Overlay Pack settings, saved by the studio. Every key is described in docs/settings.md.\n'
       + '// Edit here or in the studio; overlays served by the relay pick up a change within a few seconds.\n'
       + 'window.KICK_OVERLAY_AYARLAR = ' + JSON.stringify(out, null, 2) + ';\n';
@@ -255,7 +250,7 @@ function createSite(o) {
     if ((id === '') !== (secret === '')) return { ok: false, error: 'both needed' };
     if (id.length > 200 || secret.length > 200 || /[\s'"\\]/.test(id + secret)) return { ok: false, error: 'bad value' };
     let current = {};
-    try { const v = readWindowValue(localFile(), 'KICK_OVERLAY_YEREL'); if (isPlainObject(v)) current = v; } catch (e) { /* broken file: replaced */ }
+    try { const v = readSetting(localFile(), 'KICK_OVERLAY_YEREL'); if (isPlainObject(v)) current = v; } catch (e) { /* broken file: replaced */ }
     /** @type {Record<string, unknown>} */
     const next = Object.assign({}, current);
     if (id) { next.kickClientId = id; next.kickClientSecret = secret; } else { delete next.kickClientId; delete next.kickClientSecret; }

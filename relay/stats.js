@@ -1,7 +1,8 @@
 'use strict';
 // Stream statistics for the event overlays (recent events, leaderboards, Kicks goal, sub train) and the plain-text
 // label files for OBS Text sources. Fed with the alerts the relay accepts from Kick; test alerts and replays are
-// not counted. The numbers start over when Kick reports the stream going live, or from the dock.
+// not counted. The numbers start over once per stream (a signed webhook or Kick's public channel data says it started),
+// or from the dock.
 //
 // The state is saved to a small JSON file next to AYARLAR.js, so restarting the relay mid-stream keeps it.
 
@@ -14,6 +15,9 @@ const USERS_MAX = 5000;            // leaderboard entries per stream; past this,
 const SUB_WINDOW_MS = 10 * 60 * 1000;   // the longest sub train window the overlay offers (trenSn max)
 const SUB_TIMES_MAX = 500;
 const SAVE_DELAY_MS = 1000;
+const SAVE_RETRY_MS = 5000;
+const SAME_STREAM_MS = 2 * 60 * 1000;   // Kick's sources give slightly different start times for one stream
+const DAY_MS = 24 * 60 * 60 * 1000;
 const NAME_MAX = 60;
 
 const KINDS = new Set(['follow', 'sub', 'gift', 'kicks']);
@@ -23,11 +27,13 @@ const nameOf = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().sli
 function emptyState(now) {
   return {
     since: now,
+    stream: null,    // start time of the stream the numbers were last started over for
     totals: { follows: 0, subs: 0, gifted: 0, kicks: 0 },
     latest: { follow: null, sub: null, gift: null, kicks: null },
     recent: [],
-    gifters: {},     // lower-case name -> { name, count }
-    kickers: {},     // lower-case name -> { name, amount }
+    // No prototype: a user may be called "constructor" or "__proto__".
+    gifters: Object.create(null),     // lower-case name -> { name, count }
+    kickers: Object.create(null),     // lower-case name -> { name, amount }
     subTimes: []     // { at, n }: subscriptions and gifted subscriptions, for the sub train
   };
 }
@@ -38,6 +44,7 @@ function fromSaved(raw, now) {
   const s = emptyState(now);
   if (!raw || typeof raw !== 'object') return s;
   if (num(raw.since, 0) !== null && raw.since <= now) s.since = raw.since;
+  if (num(raw.stream, 0) !== null && raw.stream <= now + DAY_MS) s.stream = raw.stream;
   for (const k of Object.keys(s.totals)) if (raw.totals && num(raw.totals[k], 0) !== null) s.totals[k] = raw.totals[k];
   for (const k of Object.keys(s.latest)) {
     const e = raw.latest && raw.latest[k];
@@ -46,7 +53,7 @@ function fromSaved(raw, now) {
   }
   if (Array.isArray(raw.recent)) s.recent = raw.recent.map(cleanEntry).filter(Boolean).slice(0, RECENT_MAX);
   const board = (src, field) => {
-    const out = {};
+    const out = Object.create(null);
     if (!src || typeof src !== 'object') return out;
     for (const v of Object.values(src).slice(0, USERS_MAX)) {
       const name = nameOf(v && v.name);
@@ -91,10 +98,11 @@ function top(board, field) {
 }
 
 /**
- * @param {{ now?: () => number, file?: string | null, labelsDir?: string | null, logger?: { warn: Function } }} [opts]
+ * @param {{ now?: () => number, file?: string | null, labelsDir?: string | null, logger?: { warn: Function },
+ *   retryMs?: number }} [opts]
  */
 function createStats(opts) {
-  const o = Object.assign({ now: () => Date.now(), file: null, labelsDir: null, logger: console }, opts || {});
+  const o = Object.assign({ now: () => Date.now(), file: null, labelsDir: null, logger: console, retryMs: SAVE_RETRY_MS }, opts || {});
   let state = emptyState(o.now());
   if (o.file) {
     try { state = fromSaved(JSON.parse(fs.readFileSync(o.file, 'utf8')), o.now()); } catch (e) {
@@ -103,11 +111,13 @@ function createStats(opts) {
   }
   let saveTimer = null;
   let dirty = false;      // nothing is written until something changed, so a relay that saw no event leaves no files
+  let failing = false;    // one warning per run of failed saves, not one per retry
   const lastLabels = new Map();
 
   function snapshot() {
     const now = o.now();
     return {
+      now,                // the relay's clock, so a page on another machine can correct its own
       since: state.since,
       totals: Object.assign({}, state.totals),
       latest: Object.assign({}, state.latest),
@@ -122,7 +132,7 @@ function createStats(opts) {
   function writeAtomic(file, text) {
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, text);
-    fs.renameSync(tmp, file);
+    try { fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* gone */ } throw e; }
   }
 
   // Plain text for OBS Text sources ("Read from file"). A file is rewritten only when its text changed.
@@ -142,34 +152,48 @@ function createStats(opts) {
     };
   }
 
-  /** Writes pending changes now (the relay calls it on stop). */
+  function saveIn(ms) {
+    if (saveTimer) return;
+    saveTimer = setTimeout(flush, ms);
+    if (saveTimer.unref) saveTimer.unref();
+  }
+
+  /**
+   * Writes pending changes now. A file that cannot be written (on Windows, one that OBS or an antivirus is reading)
+   * does not hold up the others; it is tried again a little later.
+   */
   function flush() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     if (!dirty) return;
     dirty = false;
     const snap = snapshot();
-    try {
-      if (o.file) writeAtomic(o.file, JSON.stringify(Object.assign({}, state, { subTimes: snap.subTimes })));
-      if (o.labelsDir) {
-        fs.mkdirSync(o.labelsDir, { recursive: true });
-        for (const [name, text] of Object.entries(labels(snap))) {
-          if (lastLabels.get(name) === text) continue;
-          writeAtomic(path.join(o.labelsDir, name), text);
-          lastLabels.set(name, text);
-        }
+    let error = null;
+    const attempt = (fn) => { try { fn(); return true; } catch (e) { error = error || e; return false; } };
+    if (o.file) attempt(() => writeAtomic(o.file, JSON.stringify(Object.assign({}, state, { subTimes: snap.subTimes }))));
+    if (o.labelsDir && attempt(() => fs.mkdirSync(o.labelsDir, { recursive: true }))) {
+      for (const [name, text] of Object.entries(labels(snap))) {
+        if (lastLabels.get(name) === text) continue;
+        if (attempt(() => writeAtomic(path.join(o.labelsDir, name), text))) lastLabels.set(name, text);
       }
-    } catch (e) {
-      o.logger.warn(`Stream stats could not be saved (${e.message}).`);
     }
+    if (error) {
+      dirty = true;
+      if (!failing) o.logger.warn(`Stream stats could not be saved (${error.message}); trying again.`);
+      saveIn(o.retryMs);
+    }
+    failing = !!error;
+  }
+
+  /** Last save, with no retry left running. */
+  function stop() {
+    flush();
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   }
 
   function changed() {
     if (!o.file && !o.labelsDir) return;
     dirty = true;
-    if (!saveTimer) {
-      saveTimer = setTimeout(flush, SAVE_DELAY_MS);
-      if (saveTimer.unref) saveTimer.unref();
-    }
+    saveIn(SAVE_DELAY_MS);
   }
 
   /**
@@ -178,24 +202,27 @@ function createStats(opts) {
    */
   function record(ev) {
     if (!ev || !KINDS.has(ev.kind) || ev.test || ev.replay) return false;
-    const at = o.now();
-    const e = cleanEntry({ kind: ev.kind, name: ev.username, at, count: ev.count, amount: ev.amount, months: ev.months, anonymous: ev.anonymous });
+    const e = cleanEntry({ kind: ev.kind, name: ev.username, at: o.now(), count: ev.count, amount: ev.amount, months: ev.months, anonymous: ev.anonymous });
     if (!e) return false;
+    count(e);
+    changed();
+    return true;
+  }
+
+  function count(e) {
     const t = state.totals;
     if (e.kind === 'follow') t.follows += 1;
-    if (e.kind === 'sub') { t.subs += 1; state.subTimes.push({ at, n: 1 }); }
+    if (e.kind === 'sub') { t.subs += 1; state.subTimes.push({ at: e.at, n: 1 }); }
     if (e.kind === 'gift') {
       t.gifted += e.count;
-      state.subTimes.push({ at, n: e.count });
+      state.subTimes.push({ at: e.at, n: e.count });
       if (!e.anonymous) bump(state.gifters, e.name, 'count', e.count);
     }
     if (e.kind === 'kicks') { t.kicks += e.amount; bump(state.kickers, e.name, 'amount', e.amount); }
-    if (e.kind === 'sub' || e.kind === 'gift') state.subTimes = trainTimes(state.subTimes, at);
+    if (e.kind === 'sub' || e.kind === 'gift') state.subTimes = trainTimes(state.subTimes, e.at);
     state.latest[e.kind] = e;
     state.recent.unshift(e);
     if (state.recent.length > RECENT_MAX) state.recent.length = RECENT_MAX;
-    changed();
-    return true;
   }
 
   function bump(board, name, field, by) {
@@ -206,16 +233,39 @@ function createStats(opts) {
     board[key] = { name, [field]: by };
   }
 
-  /** Starts the stream's numbers over (stream start, or the dock's reset). */
+  /** Starts the numbers over (the dock's reset). */
   function reset() {
+    const stream = state.stream;
     state = emptyState(o.now());
+    state.stream = stream;
     changed();
+  }
+
+  /**
+   * A stream started: starts the numbers over, once per stream, and returns whether it did. Events that arrived
+   * between the start and this report belong to the new stream and are counted again.
+   * @param {number | null} startMs when the stream started, or null when the report does not say
+   * @param {{ event?: boolean }} [opts] event: Kick announced the start just now. Without it the time comes from channel
+   *   data, which also shows a stream the numbers already belong to; only one that started later counts.
+   */
+  function streamStarted(startMs, opts) {
+    const event = !!(opts && opts.event);
+    if (startMs === null && !event) return false;
+    if (startMs !== null && state.stream !== null && startMs <= state.stream + SAME_STREAM_MS) return false;
+    const later = startMs !== null && startMs > state.since;
+    if (!later && !event) return false;
+    const keep = later ? state.recent.filter((e) => e.at >= startMs).reverse() : [];
+    state = emptyState(o.now());
+    state.stream = startMs === null ? state.since : startMs;
+    keep.forEach(count);
+    changed();
+    return true;
   }
 
   /** True once anything was counted this stream. */
   function hasData() { return state.recent.length > 0; }
 
-  return { record, reset, snapshot, flush, hasData, labels: () => labels(snapshot()) };
+  return { record, reset, streamStarted, snapshot, flush, stop, hasData, labels: () => labels(snapshot()) };
 }
 
 module.exports = { createStats, SUB_WINDOW_MS, RECENT_MAX, TOP_MAX };

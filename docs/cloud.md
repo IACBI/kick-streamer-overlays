@@ -57,14 +57,16 @@ Replace `overlays.example.com` with your address in both places and run `docker 
 | `RELAY_PUBLIC_URL` | The HTTPS address in front of the relay. Turns server mode on. Must be `https://` with no path. |
 | `RELAY_KEY` | The access key. Unset: one is created in `/data/AYARLAR.relay.js`. |
 | `RELAY_DATA_DIR` | Where settings, credentials, the key and stats are kept (`/data` in the image). |
-| `RELAY_HOST`, `RELAY_EVENTS_PORT` | Listening address and port (`0.0.0.0`, `8790` in the image). |
+| `RELAY_HOST`, `RELAY_EVENTS_PORT` | Listening address and port (`0.0.0.0`, `8790` in the image). With an address like `0.0.0.0` the relay starts only when `RELAY_PUBLIC_URL` is set too. |
 | `KICK_CLIENT_ID`, `KICK_CLIENT_SECRET`, `KICK_CHANNEL` | Optional: the same values the studio saves, from the environment instead. |
 
 Back up the `/data` volume: it holds `AYARLAR.js` (your settings), `AYARLAR.local.js` (the Kick app secret), `AYARLAR.relay.js` (the key) and the stream stats.
 
 ## Security
 
-- Pages and their images are public, as they are on GitHub. Everything else (settings, credentials, the event stream, the dock's controls) needs the access key, and saves also need your address as their origin.
+- Pages, their images and `AYARLAR.js` are public: anyone who knows the address can see your channel name, look, goals and texts. Do not put anything private in those settings.
+- The event stream, the stats, the dock's controls, saving and the Kick app credentials need the access key. The credentials are never sent back, not even with the key.
+- Requests from other web sites are refused. Your own address, pages on the server itself (`localhost`) and pages opened from disk pass that check, so the access key is what protects the relay.
 - The relay never sends the key to a page. The studio keeps it in the browser where you entered it (**Forget the key here** removes it); OBS links carry it. Treat an overlay link like a password and do not show it on stream.
 - Only requests for your address are answered; others get 403. Kick's webhooks are checked against Kick's signature as on the local relay.
 - Run it only behind HTTPS. The relay refuses a `RELAY_PUBLIC_URL` that is not `https://`.

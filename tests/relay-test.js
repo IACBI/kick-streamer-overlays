@@ -25,9 +25,35 @@ function quietLogger() {
   l.error = (...a) => l.errors.push(a.join(' '));
   return l;
 }
+// Stands still until a test moves it, so a slow machine cannot run into or out of a time window.
 function mkClock() {
-  let off = 0;
-  return { now: () => Date.now() + off, advance: (ms) => { off += ms; } };
+  let t = Date.now();
+  return { now: () => t, advance: (ms) => { t += ms; } };
+}
+async function until(fn, ms = 5000) {
+  const end = Date.now() + ms;
+  while (!(await fn())) {
+    if (Date.now() > end) return false;
+    await sleep(10);
+  }
+  return true;
+}
+const vm = require('vm');
+const readWindow = (text, key) => { const box = { window: {} }; vm.runInNewContext(text, box); return box.window[key]; };
+// Every page that connects first gets the whole state: paused or not, the announcement lines, the stats.
+const GREETING = 'control,overlay,stats';
+const greeted = (page) => until(() => page.frames.some((f) => f.event === 'stats'));
+// A stand-in for the WebSocket class. `sockets` lists every one that was opened.
+function fakeSockets() {
+  const sockets = [];
+  class FakeWS {
+    constructor(url) { this.url = url; this.sent = []; sockets.push(this); setTimeout(() => this.onopen && this.onopen(), 0); }
+    send(t) { this.sent.push(JSON.parse(t)); }
+    close() { this.closed = true; }
+    emit(obj) { if (this.onmessage) this.onmessage({ data: typeof obj === 'string' ? obj : JSON.stringify(obj) }); }
+    pub(event, data) { this.emit({ push: { channel: 'chatrooms.4242.v2', pub: { data: { event, data: JSON.stringify(data) } } } }); }
+  }
+  return { FakeWS, sockets };
 }
 const listenOn = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
 const ACCESS_KEY = 'test-key-0123456789abcdef0123456789abcdef';
@@ -151,6 +177,11 @@ function statusOf(port, p, headers) {
     const s = subscribersFrom({ data: [{ active_subscribers_count: '12', stream: { is_live: true, viewer_count: 5, start_time: '2026-10-16 10:00:00' }, stream_title: 'Hi' }] });
     check('kick adapter: official channel numbers map to the overlay shape', s.subs === 12 && s.live === true && s.viewers === 5 && s.startMs === Date.parse('2026-10-16T10:00:00Z') && s.title === 'Hi');
     check('kick adapter: an empty answer gives nulls', subscribersFrom({ data: [] }).subs === null);
+    const { streamStart } = require(path.join(__dirname, '..', 'relay', 'kick.js'));
+    const chan = (n) => JSON.parse(require('fs').readFileSync(path.join(__dirname, 'fixtures', n), 'utf8'));
+    check('kick adapter: the stream start is read from channel data as UTC, and is null offline',
+      streamStart(chan('kick-v2-channel-live.json')) === Date.UTC(2026, 9, 15, 20, 0, 0) && streamStart(chan('kick-v2-channel-offline.json')) === null
+      && streamStart(chan('kick-v1-channel.json')) === null && streamStart({ livestream: { is_live: false, start_time: '2026-10-15 20:00:00' } }) === null && streamStart(null) === null);
   }
   {
     const msg = 'abc.123.{"x":1}';
@@ -267,7 +298,7 @@ function statusOf(port, p, headers) {
   const relay = createRelay({ publicKeyPem: publicKey, accessKey: ACCESS_KEY, webhookPort: 0, eventsPort: 0, broadcasterUserId: '113812015', credentials: false, channelSlug: '', logger: quietLogger() });
   const { webhookPort, eventsPort } = await relay.start();
   const stream = openSse(eventsPort);
-  await sleep(150);
+  await greeted(stream);
 
   const now = Date.now();
   const ts = String(Math.floor(now / 1000));
@@ -526,6 +557,21 @@ function statusOf(port, p, headers) {
     check('OPTIONS preflight from a foreign origin is refused (403)', preBad.status === 403);
     const preHost = await eget(ep, '/health', 'OPTIONS', { Host: 'evil.example' });
     check('OPTIONS with a foreign Host is refused (403)', preHost.status === 403);
+    const sub = (n) => ({ Host: `${n}:${ep}`, Origin: 'http://127.0.0.1:' + ep });
+    check('stream host: /events answers on <page>.localhost, with and without a port', (await statusOf(ep, withKey('/events'), sub('chat.localhost'))) === 200 && (await statusOf(ep, withKey('/events'), { Host: 'sub-train.localhost' })) === 200);
+    check('stream host: the key is still needed', (await statusOf(ep, '/events', sub('chat.localhost'))) === 401);
+    const preSub = await eget(ep, '/events', 'OPTIONS', sub('chat.localhost'));
+    check('stream host: its preflight is answered too', preSub.status === 204 && preSub.headers['access-control-allow-origin'] === 'http://127.0.0.1:' + ep);
+    const onlyEvents = await Promise.all(['/health', '/', '/studio.html', '/AYARLAR.relay.js', '/settings', '/events/', '/channel?slug=events'].map(async (p) => (await eget(ep, p, 'GET', sub('chat.localhost'))).status));
+    check('stream host: every other path is refused there (403)', onlyEvents.every((x) => x === 403), onlyEvents.join());
+    const rebind = await Promise.all(['evil.example', 'localhost.evil.example', 'chat.localhost.evil.example', 'a.b.localhost', '.localhost', 'a_b.localhost', 'chat.localhost.', 'chatlocalhost'].map((n) => statusOf(ep, withKey('/events'), { Host: `${n}:${ep}` })));
+    check('stream host: DNS rebinding hosts and deeper names are refused (403)', rebind.every((x) => x === 403), rebind.join());
+    check('stream host: a page on such a name is still a foreign origin (403)', (await statusOf(ep, withKey('/events'), Object.assign(sub('chat.localhost'), { Origin: 'http://chat.localhost:' + ep }))) === 403);
+    await until(() => r.clients.size === 0);
+    const many = Array.from({ length: 32 }, () => openSse(ep));
+    check('the overlays, the dock and the studio fit in OBS and a browser at once; the 33rd stream is refused (503)', await until(() => r.clients.size === 32) && (await statusOf(ep, withKey('/events'))) === 503, String(r.clients.size));
+    many.forEach((m) => m.close());
+    await until(() => r.clients.size === 0);
     const put = await eget(ep, '/health', 'PUT');
     check('PUT is refused (405) with an Allow header', put.status === 405 && /GET/.test(put.headers.allow || ''));
 
@@ -547,7 +593,7 @@ function statusOf(port, p, headers) {
     const r = createRelay(baseOpts({ now: clock.now }));
     const { eventsPort: ep } = await r.start();
     const st = openSse(ep);
-    await sleep(100);
+    await greeted(st);
     check('/test-alert: GET is refused (405, POST only)', (await eget(ep, '/test-alert?kind=follow')).status === 405);
     check('/test-alert: POST without the key gets 401', (await get(ep, '/test-alert?kind=follow', 'POST', { Origin: 'null' })).status === 401);
     check('/test-alert: a foreign origin is refused (403)', (await eget(ep, '/test-alert?kind=follow', 'POST', { Origin: 'http://evil.example' })).status === 403);
@@ -650,7 +696,7 @@ function statusOf(port, p, headers) {
     const r = createRelay(baseOpts({ now: clock.now }));
     const { eventsPort: ep } = await r.start();
     const st = openSse(ep);
-    await sleep(100);
+    await greeted(st);
     const ctl = async (action, headers) => { clock.advance(400); return eget(ep, '/control?action=' + action, 'POST', headers); };
     check('/control: GET is refused (405)', (await eget(ep, '/control?action=pause')).status === 405);
     check('/control: POST without the key gets 401', (await get(ep, '/control?action=pause', 'POST', { Origin: 'null' })).status === 401);
@@ -663,16 +709,19 @@ function statusOf(port, p, headers) {
     check('/control: a second request inside the gap gets 429', (await eget(ep, '/control?action=resume', 'POST')).status === 429);
     check('/health reports the paused state', JSON.parse((await eget(ep, '/health')).body).alertsPaused === true);
     const late = openSse(ep);
-    await sleep(150);
-    check('/control: a page that connects while paused is told at once', late.frames.length === 1 && late.frames[0].event === 'control' && late.frames[0].data.action === 'pause', JSON.stringify(late.frames));
+    await greeted(late);
+    check('/control: a page that connects while paused is told at once', late.frames.map((f) => f.event).join() === GREETING && late.frames[0].data.action === 'pause', JSON.stringify(late.frames));
     late.close();
     await ctl('skip');
     await ctl('resume');
+    const after = openSse(ep);
+    check('/control: a page that reconnects after a resume it missed is told that too', await greeted(after) && after.frames[0].event === 'control' && after.frames[0].data.action === 'resume', JSON.stringify(after.frames));
+    after.close();
     clock.advance(2000);
     await eget(ep, '/test-alert?kind=sub', 'POST');
     const rp = await ctl('replay');
     await sleep(150);
-    const controls = st.frames.filter((f) => f.event === 'control').map((f) => f.data.action);
+    const controls = st.frames.slice(3).filter((f) => f.event === 'control').map((f) => f.data.action);
     check('/control: pause, skip and resume reach the stream in order', controls.join() === 'pause,skip,resume', controls.join());
     const subs = st.frames.filter((f) => f.event === 'sub');
     check('/control: replay sends the last alert again under a new id', rp.status === 200 && subs.length === 2 && subs[1].data.replay === true && subs[1].data.username === subs[0].data.username && subs[1].data.id !== subs[0].data.id && /^replay-/.test(subs[1].data.id), JSON.stringify(subs.map((f) => f.data.id)));
@@ -689,7 +738,7 @@ function statusOf(port, p, headers) {
     const r = createRelay(baseOpts({ now: clock.now }));
     const { eventsPort: ep } = await r.start();
     const st = openSse(ep);
-    await sleep(100);
+    await greeted(st);
     const ov = async (q, method = 'POST') => { clock.advance(400); return eget(ep, '/overlay?' + q, method); };
     check('/overlay: GET is refused (405)', (await ov('target=ticker&lines=a', 'GET')).status === 405);
     check('/overlay: POST without the key gets 401', (await get(ep, '/overlay?target=ticker&lines=a', 'POST', { Origin: 'null' })).status === 401);
@@ -698,25 +747,26 @@ function statusOf(port, p, headers) {
     check('/overlay: a ticker update without lines gets 400', (await ov('target=ticker&lines=' + encodeURIComponent(' | | '))).status === 400);
     const start = clock.now();
     const cd = await ov('target=countdown&minutes=10&title=' + encodeURIComponent('  Back\nsoon  '));
-    const end = clock.now();   // the test clock runs with real time, so the deadline is checked within the request window
+    const end = clock.now();
     check('/overlay: a countdown is accepted', cd.status === 200 && JSON.parse(cd.body).target === 'countdown', cd.body);
     check('/overlay: a second request inside the gap gets 429', (await eget(ep, '/overlay?target=ticker&lines=x', 'POST')).status === 429);
     const long = 'x'.repeat(500);
     await ov('target=ticker&lines=' + encodeURIComponent(' One |  | Two  ' + '| L'.repeat(20) + '|' + long));
     await sleep(150);
-    const frames = st.frames.filter((f) => f.event === 'overlay');
+    const frames = st.frames.slice(3).filter((f) => f.event === 'overlay');
     const c = frames[0] && frames[0].data, t = frames[1] && frames[1].data;
     check('/overlay: the countdown frame carries the deadline, the length and a one-line title', c && c.target === 'countdown' && c.deadline >= start + 400 + 600000 && c.deadline <= end + 600000 && c.total === 600000 && c.title === 'Back soon', JSON.stringify(c));
     check('/overlay: ticker lines are trimmed, empty ones dropped, at most 12, within 400 characters in all', t && t.lines[0] === 'One' && t.lines[1] === 'Two' && t.lines.length === 12 && t.lines.join('|').length <= 400, JSON.stringify(t && t.lines.slice(0, 3)));
     const late = openSse(ep);
-    await sleep(150);
-    check('/overlay: a page that connects later gets the running countdown and the current lines', late.frames.length === 2 && late.frames[0].data.target === 'countdown' && late.frames[1].data.target === 'ticker', JSON.stringify(late.frames.map((f) => f.data.target)));
+    await greeted(late);
+    check('/overlay: a page that connects later gets the running countdown and the current lines', late.frames.map((f) => f.event).join() === 'control,overlay,overlay,stats' && late.frames[1].data.target === 'countdown' && late.frames[2].data.target === 'ticker' && late.frames[2].data.lines[0] === 'One', JSON.stringify(late.frames.map((f) => f.data.target)));
+    check('/overlay: overlay and stats frames carry the relay clock', c.now === end && late.frames.slice(1).every((f) => f.data.now === clock.now()), JSON.stringify([c.now, end]));
     late.close();
     clock.advance(11 * 60000);
     await ov('target=ticker&reset=1');
     const later = openSse(ep);
-    await sleep(150);
-    check('/overlay: an ended countdown and reset lines are not sent to new pages', later.frames.length === 0, JSON.stringify(later.frames));
+    await greeted(later);
+    check('/overlay: an ended countdown and reset lines are not sent to new pages; an empty list says "your own setting"', later.frames.map((f) => f.event).join() === GREETING && later.frames[1].data.target === 'ticker' && later.frames[1].data.lines.length === 0, JSON.stringify(later.frames));
     later.close();
     const reset = st.frames.filter((f) => f.event === 'overlay').pop();
     check('/overlay: reset sends an empty list (back to the page setting)', reset && reset.data.target === 'ticker' && Array.isArray(reset.data.lines) && reset.data.lines.length === 0, JSON.stringify(reset && reset.data));
@@ -766,15 +816,42 @@ function statusOf(port, p, headers) {
     check('setup: working credentials are saved, other local keys kept', saved === true && sandbox.window.KICK_OVERLAY_YEREL.kickClientId === 'my-client-id' && sandbox.window.KICK_OVERLAY_YEREL.kickClientSecret === SECRET && sandbox.window.KICK_OVERLAY_YEREL.apiBase === 'https://api.kick.com', JSON.stringify(Object.keys(sandbox.window.KICK_OVERLAY_YEREL)));
     check('setup: the secret is never printed', !s.said.some((l) => l.includes(SECRET)));
     const pubAfter = fs.readFileSync(path.join(dir, 'AYARLAR.js'), 'utf8');
-    check('setup: kanal is set in AYARLAR.js, comments and other lines kept', pubAfter === pubText.replace('kanal: ""', 'kanal: "iacbi"'), pubAfter);
+    check('setup: an older file keeps its kanal line, comments and other lines kept', pubAfter === pubText.replace('kanal: ""', 'kanal: "iacbi"'), pubAfter);
     s = script(['', 'my-client-id', SECRET]);
     await runSetup(s.io);
     check('setup: Enter keeps the channel already in AYARLAR.js', s.asked[0].q.includes('[iacbi]') && fs.readFileSync(path.join(dir, 'AYARLAR.js'), 'utf8') === pubAfter);
     s = script(['nochannel', 'my-client-id', SECRET, 'y']);
     saved = await runSetup(s.io);
     check('setup: an unknown channel is reported, and "y" saves anyway', saved === true && s.said.some((l) => /was not found/.test(l)));
-    fs.writeFileSync(path.join(dir, 'AYARLAR.js'), 'window.KICK_OVERLAY_AYARLAR = {};\n');
-    check('setup: a settings file without a kanal line is left alone', saveChannel(dir, 'iacbi') === false && fs.readFileSync(path.join(dir, 'AYARLAR.js'), 'utf8') === 'window.KICK_OVERLAY_AYARLAR = {};\n');
+    const pubFile = path.join(dir, 'AYARLAR.js');
+    const pubNow = () => fs.readFileSync(pubFile, 'utf8');
+    const settingsNow = () => readWindow(pubNow(), 'KICK_OVERLAY_AYARLAR');
+    const shipped = fs.readFileSync(path.join(__dirname, '..', 'AYARLAR.js'), 'utf8');
+    fs.writeFileSync(pubFile, shipped);
+    s = script(['iacbi', 'my-client-id', SECRET]);
+    await runSetup(s.io);
+    check('setup: the channel is saved in the shipped AYARLAR.js, and only that line changes', pubNow() === shipped.replace('channel: ""', 'channel: "iacbi"') && settingsNow().channel === 'iacbi' && s.said.some((l) => l === 'Set channel to "iacbi" in AYARLAR.js.'), s.said.join(' | '));
+    const { createSite } = require(path.join(__dirname, '..', 'relay', 'site.js'));
+    createSite({ siteRoot: path.join(__dirname, '..'), configRoot: dir, accessKey: () => '' }).writePublic({ channel: 'from_studio', theme: 'neon' });
+    check('setup: the channel is saved in a file the studio wrote', /"channel": "from_studio"/.test(pubNow()) && saveChannel(dir, 'iacbi') === true && settingsNow().channel === 'iacbi' && settingsNow().theme === 'neon', JSON.stringify(pubNow()));
+    fs.writeFileSync(pubFile, 'window.KICK_OVERLAY_AYARLAR = {\n  channel: "one",\n  kanal: "two"\n};\n');
+    check('setup: with both names in the file, the one that counts is changed', saveChannel(dir, 'iacbi') === true && settingsNow().kanal === 'iacbi' && settingsNow().channel === 'one', JSON.stringify(pubNow()));
+    const oneLine = 'window.KICK_OVERLAY_AYARLAR = { theme: "neon", relayAddress: "http://127.0.0.1:9000" };\n';
+    fs.writeFileSync(pubFile, oneLine);
+    check('setup: a settings file without a channel line gets one, other settings and a backup kept',
+      saveChannel(dir, 'iacbi') === true && settingsNow().channel === 'iacbi' && settingsNow().theme === 'neon' && settingsNow().relayAddress === 'http://127.0.0.1:9000' && fs.readFileSync(path.join(dir, 'AYARLAR.backup.js'), 'utf8') === oneLine, JSON.stringify(pubNow()));
+    const commented = '/*\n  channel: "example"\n*/\nwindow.KICK_OVERLAY_AYARLAR = { theme: "neon" };\n';
+    fs.writeFileSync(pubFile, commented);
+    check('setup: a channel line inside a comment is not taken for the setting', saveChannel(dir, 'iacbi') === true && settingsNow().channel === 'iacbi' && settingsNow().theme === 'neon', JSON.stringify(pubNow()));
+    const brokenText = 'window.KICK_OVERLAY_AYARLAR = {\n  channel: "one"\n  theme: "neon"\n};\n';
+    fs.writeFileSync(pubFile, brokenText);
+    check('setup: a file with a syntax error is left alone', saveChannel(dir, 'iacbi') === false && pubNow() === brokenText);
+    const dataDir = path.join(dir, 'data');
+    s = script(['iacbi', 'my-client-id', SECRET]);
+    s.io.root = undefined;
+    s.io.env = { RELAY_DATA_DIR: dataDir };
+    await runSetup(s.io);
+    check('setup: RELAY_DATA_DIR is where the files go', fs.existsSync(path.join(dataDir, 'AYARLAR.local.js')) && fs.existsSync(path.join(dataDir, 'AYARLAR.js')) && readWindow(fs.readFileSync(path.join(dataDir, 'AYARLAR.js'), 'utf8'), 'KICK_OVERLAY_AYARLAR').channel === 'iacbi', s.said.join(' | '));
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
@@ -963,8 +1040,8 @@ function statusOf(port, p, headers) {
     const r = createRelay(baseOpts({ broadcasterUserId: '', credentials: { id: 'test-id', secret: 'test-secret' }, channelSlug: 'iacbi' }));
     const ports = await r.start();
     const st = openSse(ports.eventsPort);
-    await sleep(100);
-    check('broadcaster id is resolved at startup from the channel slug', ports.chat === true && JSON.parse((await eget(ports.eventsPort, '/health')).body).features.chat === true);
+    await greeted(st);
+    check('broadcaster id is resolved at startup from the channel slug', (await ports.ready).chat === true && JSON.parse((await eget(ports.eventsPort, '/health')).body).features.chat === true);
     await sendChat(ports.webhookPort, 'bs-1', 4242);
     await sendChat(ports.webhookPort, 'bs-2', 999);
     await sleep(120);
@@ -975,25 +1052,25 @@ function statusOf(port, p, headers) {
     const r2 = createRelay(baseOpts({ broadcasterUserId: '', logger: lg2 }));
     const p2 = await r2.start();
     const st2 = openSse(p2.eventsPort);
-    await sleep(100);
+    await greeted(st2);
     const h2 = JSON.parse((await eget(p2.eventsPort, '/health')).body);
-    check('unresolved broadcaster: /health reports chat false, other features still on', h2.features.chat === false && h2.features.channel === true && p2.chat === false);
+    check('unresolved broadcaster: /health reports chat false, other features still on', h2.features.chat === false && h2.features.channel === true && (await p2.ready).chat === false);
     const d = await sendChat(p2.webhookPort, 'bs-3', 4242);
     await sleep(120);
-    check('unresolved broadcaster: the event is acknowledged (200) but dropped', d.status === 200 && st2.frames.length === 0);
+    check('unresolved broadcaster: the event is acknowledged (200) but dropped', d.status === 200 && st2.frames.map((f) => f.event).join() === GREETING);
     check('unresolved broadcaster: a clear warning is logged', lg2.warns.some((w) => /dropped/.test(w) && /RELAY_BROADCASTER_ID/.test(w) && /RELAY_ALLOW_ANY_BROADCASTER/.test(w)), lg2.warns.join(' | ').slice(0, 120));
     check('unresolved broadcaster: /channel still works', (await eget(p2.eventsPort, '/channel?slug=iacbi')).status === 200);
     st2.close(); r2.stop();
 
     const r3 = createRelay(baseOpts({ broadcasterUserId: '', credentials: { id: 'test-id', secret: 'test-secret' }, channelSlug: 'ghost' }));
     const p3 = await r3.start();
-    check('an unknown channel leaves chat unresolved (no crash)', p3.chat === false);
+    check('an unknown channel leaves chat unresolved (no crash)', (await p3.ready).chat === false);
     r3.stop();
 
     const r4 = createRelay(baseOpts({ broadcasterUserId: '', allowAnyBroadcaster: true }));
     const p4 = await r4.start();
     const st4 = openSse(p4.eventsPort);
-    await sleep(100);
+    await greeted(st4);
     await sendChat(p4.webhookPort, 'bs-4', 31337);
     await sleep(120);
     check('RELAY_ALLOW_ANY_BROADCASTER accepts any channel and /health chat is true', st4.frames.some((f) => f.data.id === 'bs-4') && JSON.parse((await eget(p4.eventsPort, '/health')).body).features.chat === true);
@@ -1008,7 +1085,7 @@ function statusOf(port, p, headers) {
     const r = createRelay(baseOpts({ broadcasterUserId: '113812015', logger: lg, now: clock.now }));
     const { webhookPort: wp, eventsPort: ep } = await r.start();
     const st = openSse(ep);
-    await sleep(100);
+    await greeted(st);
     const t = String(Math.floor(clock.now() / 1000));
     check('webhook server timeouts and header limit are set', r.webhook.requestTimeout === 10000 && r.webhook.headersTimeout === 8000 && r.webhook.keepAliveTimeout === 5000 && r.webhook.maxHeadersCount === 50);
 
@@ -1021,7 +1098,7 @@ function statusOf(port, p, headers) {
     const chat2 = chatBody('sh-2', 'x');
     const mm2 = await post(wp, { id: 'sh-2', ts: t, body: chat2, sig: sign('sh-2', t, chat2, privateKey), type: 'moderation.banned' });
     await sleep(100);
-    check('an event whose body does not match its type is acknowledged but not shown', mm.status === 200 && mm2.status === 200 && st.frames.length === 0);
+    check('an event whose body does not match its type is acknowledged but not shown', mm.status === 200 && mm2.status === 200 && st.frames.map((f) => f.event).join() === GREETING);
 
     const over = 'x'.repeat(70 * 1024);
     const declared = await post(wp, { id: 'o-1', ts: t, body: over, sig: 'AAAA' });
@@ -1151,7 +1228,8 @@ function statusOf(port, p, headers) {
     mock.subPosts = [];
     const clock = mkClock();
     const r = createRelay(baseOpts({ credentials: { id: 'test-id', secret: mock.secret }, channelSlug: 'iacbi', broadcasterUserId: '', now: clock.now }));
-    const { eventsPort: ep } = await r.start();
+    const { eventsPort: ep, ready } = await r.start();
+    await ready;
     const sub = (headers) => get(ep, withKey('/subscribe'), 'POST', Object.assign({ Origin: 'null', 'Content-Type': 'application/json' }, headers || {}), '{}');
     check('subscribe: GET is refused (405)', (await eget(ep, '/subscribe')).status === 405);
     check('subscribe: no Origin is refused', (await sub({ Origin: undefined })).status === 403);
@@ -1200,14 +1278,15 @@ function statusOf(port, p, headers) {
     try { createLogger('xml'); } catch (e) { bad = e; }
     check('an unknown log format is refused with the allowed values', !!bad && /text, json/.test(bad.message));
 
-    const { spawn } = require('child_process');
+    const { spawn, spawnSync } = require('child_process');
+    const cliDir = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'ko-relay-cli-'));
     const freePort = () => new Promise((r) => { const s = require('net').createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-    const runRelay = (env, until) => new Promise((resolve) => {
-      const child = spawn(process.execPath, [path.join(__dirname, '..', 'relay', 'server.js')], { env: Object.assign({}, process.env, { KICK_CLIENT_ID: '', KICK_CLIENT_SECRET: '', KICK_CHANNEL: '' }, env), stdio: ['ignore', 'pipe', 'pipe'] });
+    const runRelay = (env, seen) => new Promise((resolve) => {
+      const child = spawn(process.execPath, [path.join(__dirname, '..', 'relay', 'server.js')], { env: Object.assign({}, process.env, { KICK_CLIENT_ID: '', KICK_CLIENT_SECRET: '', KICK_CHANNEL: '', RELAY_HOST: '', RELAY_PUBLIC_URL: '', RELAY_BROADCASTER_ID: '', RELAY_ALLOW_ANY_BROADCASTER: '', RELAY_TUNNEL: '0', RELAY_OPEN: '0', RELAY_KICK_LIVE: '0', RELAY_DATA_DIR: cliDir }, env), stdio: ['ignore', 'pipe', 'pipe'] });
       let outText = '', errText = '';
-      child.stdout.on('data', (c) => { outText += c; if (until && until(outText)) resolve({ child, out: outText, err: errText }); });
+      child.stdout.on('data', (c) => { outText += c; if (seen && seen(outText)) resolve({ child, out: outText, err: errText, errNow: () => errText }); });
       child.stderr.on('data', (c) => { errText += c; });
-      child.on('exit', (code, signal) => resolve({ child, code, signal, out: outText, err: errText }));
+      child.on('exit', (code, signal) => resolve({ child, code, signal, out: outText, err: errText, errNow: () => errText }));
     });
     const [wp, ep] = [await freePort(), await freePort()];
     const key = 'cli-key-0123456789abcdef0123456789abcdef';
@@ -1216,6 +1295,15 @@ function statusOf(port, p, headers) {
     check('CLI: RELAY_LOG_FORMAT=json makes every startup line a JSON object', startLines.length >= 4 && startLines.every((l) => { try { const o = JSON.parse(l); return o.level === 'info' && typeof o.msg === 'string'; } catch (e) { return false; } }), run.out.slice(0, 200));
     const h = await get(ep, withKey('/health', key));
     check('CLI: the started relay serves /health on the configured port', h.status === 200 && JSON.parse(h.body).version === PKG_VERSION, h.body);
+    const { relayAnswers } = require(path.join(__dirname, '..', 'relay', 'server.js'));
+    const second = await runRelay({ RELAY_WEBHOOK_PORT: String(wp), RELAY_EVENTS_PORT: String(ep), RELAY_KEY: key });
+    check('CLI: a second start says the relay is already running, where, and how to change the port', second.code === 1 && second.err.includes(`port ${wp} is already in use`) && second.err.includes(`already running. Its studio: http://127.0.0.1:${ep}/`) && /RELAY_WEBHOOK_PORT/.test(second.err) && !second.err.includes(key), second.err);
+    const stranger = http.createServer((req, res) => { res.writeHead(401); res.end('{"error":"login"}'); });
+    const sp = await listenOn(stranger);
+    const taken = await runRelay({ RELAY_WEBHOOK_PORT: String(await freePort()), RELAY_EVENTS_PORT: String(sp), RELAY_KEY: key });
+    check('CLI: a port held by another program names the variable to change', taken.code === 1 && taken.err.includes(`port ${sp} is already in use`) && /may already be running/.test(taken.err) && /RELAY_EVENTS_PORT/.test(taken.err), taken.err);
+    check('relayAnswers: true for a relay, false for another server or a free port', (await relayAnswers(ep)) === true && (await relayAnswers(sp)) === false && (await relayAnswers(await freePort())) === false);
+    stranger.close();
     if (process.platform !== 'win32') {
       // run.out is what was printed up to startup; collect what follows, until 'close' (all stdout read).
       let tail = '';
@@ -1232,6 +1320,22 @@ function statusOf(port, p, headers) {
     check('CLI: a bad RELAY_LOG_FORMAT stops at startup with exit 1', badFmt.code === 1 && /RELAY_LOG_FORMAT/.test(badFmt.err), badFmt.err);
     const badPort = await runRelay({ RELAY_EVENTS_PORT: '99999', RELAY_KEY: key });
     check('CLI: an invalid port stops at startup with exit 1', badPort.code === 1 && /RELAY_EVENTS_PORT/.test(badPort.err), badPort.err);
+    const open = await runRelay({ RELAY_HOST: '0.0.0.0', RELAY_KEY: key });
+    check('CLI: RELAY_HOST on the network without RELAY_PUBLIC_URL is refused', open.code === 1 && /RELAY_HOST/.test(open.err) && /RELAY_PUBLIC_URL/.test(open.err) && !/running/.test(open.out), open.err);
+    const startWith = async (env) => {
+      const x = await runRelay(Object.assign({ RELAY_WEBHOOK_PORT: String(await freePort()), RELAY_EVENTS_PORT: String(await freePort()), RELAY_KEY: key }, env), (t2) => /Overlay access key/.test(t2));
+      await until(() => /WARNING/.test(x.errNow()));
+      x.child.kill();
+      return x.errNow();
+    };
+    const noChannel = await startWith({});
+    check('CLI: no saved channel is said so', /no channel saved yet/.test(noChannel), noChannel);
+    const noWay = await startWith({ KICK_CHANNEL: 'iacbi' });
+    check('CLI: a saved channel is not reported as missing', !/no channel saved/.test(noWay) && /RELAY_KICK_LIVE=0/.test(noWay), noWay);
+    require('fs').writeFileSync(path.join(cliDir, 'AYARLAR.local.js'), 'window.KICK_OVERLAY_YEREL = { kickClientId: "a", kickClientSecret: "b" };\n');
+    const subCli = spawnSync(process.execPath, [path.join(__dirname, '..', 'relay', 'subscribe.js')], { env: Object.assign({}, process.env, { KICK_CLIENT_ID: '', KICK_CLIENT_SECRET: '', KICK_CHANNEL: '', RELAY_DATA_DIR: cliDir }), encoding: 'utf8' });
+    check('CLI: subscribe reads its settings from RELAY_DATA_DIR', subCli.status === 1 && /Set channel in AYARLAR\.js/.test(subCli.stderr), subCli.stderr);
+    require('fs').rmSync(cliDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
   // ======================================================================================
@@ -1302,13 +1406,45 @@ function statusOf(port, p, headers) {
     check('stats: an unreadable state file starts from zero with a warning', !createStats({ file, logger: warnLog }).hasData() && warnLog.warns.length === 1);
     fs.rmSync(dir, { recursive: true, force: true });
 
+    // Names that are also property names of every plain object.
+    {
+      const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-relay-names-'));
+      const f2 = path.join(d2, 'stats.json');
+      const names = ['constructor', '__proto__', 'toString'];
+      const n = createStats({ file: f2, logger: quietLogger() });
+      for (const username of names) { n.record({ kind: 'gift', username, count: 2 }); n.record({ kind: 'kicks', username, amount: 50 }); n.record({ kind: 'gift', username, count: 1 }); }
+      const good = (snap2) => names.every((x) => snap2.topGifters.some((g) => g.name === x && g.count === 3) && snap2.topKicks.some((g) => g.name === x && g.amount === 50)) && snap2.topGifters.length === 3;
+      check('stats: "constructor" and "__proto__" are names like any other', good(n.snapshot()), JSON.stringify(n.snapshot().topGifters));
+      n.flush();
+      check('stats: they survive a restart', good(createStats({ file: f2, logger: quietLogger() }).snapshot()), fs.readFileSync(f2, 'utf8').slice(0, 300));
+      check('stats: Object.prototype is not touched', !('count' in {}) && !('amount' in {}) && !('name' in {}));
+
+      // A label file that cannot be replaced (a folder in its place stands in for a file locked on Windows).
+      const lg2 = quietLogger();
+      const lb = path.join(d2, 'labels'), locked = path.join(lb, 'latest-follower.txt');
+      fs.mkdirSync(path.join(locked, 'x'), { recursive: true });
+      const l = createStats({ file: path.join(d2, 's2.json'), labelsDir: lb, logger: lg2, retryMs: 20 });
+      l.record({ kind: 'follow', username: 'Mia' });
+      l.record({ kind: 'kicks', username: 'Luna', amount: 300 });
+      l.flush();
+      check('stats: a locked label file does not hold up the other files', fs.existsSync(path.join(d2, 's2.json')) && fs.readFileSync(path.join(lb, 'top-kicks.txt'), 'utf8') === 'Luna (300)');
+      await sleep(100);
+      check('stats: the failed save warns once, not once per retry', lg2.warns.length === 1, lg2.warns.join(' | '));
+      fs.rmSync(locked, { recursive: true });
+      check('stats: the locked file is written once it is free', await until(() => fs.existsSync(locked) && fs.readFileSync(locked, 'utf8') === 'Mia'));
+      l.stop();
+      fs.rmSync(d2, { recursive: true, force: true });
+    }
+
     // Through the relay: signed alerts update the stats, which reach the pages and GET /stats.
     const rc = mkClock();
-    const r = createRelay(baseOpts({ now: rc.now, broadcasterUserId: '113812015' }));
+    // The throttle is long enough here for a slow machine to send the whole burst within it.
+    const r = createRelay(baseOpts({ now: rc.now, broadcasterUserId: '113812015', statsFrameMs: 1500 }));
+    const statsFrames = () => first.frames.slice(3).filter((x) => x.event === 'stats');
     const { webhookPort: wp, eventsPort: ep } = await r.start();
     const first = openSse(ep);
-    await sleep(100);
-    check('stats: a page connecting before any event gets no stats frame', !first.frames.some((x) => x.event === 'stats'));
+    await greeted(first);
+    check('stats: a page connecting before any event gets an empty stats frame', first.frames.map((x) => x.event).join() === GREETING && first.frames[2].data.recent.length === 0, JSON.stringify(first.frames));
     const ts = new Date().toISOString();
     const signed = (fx, type, id) => {
       const body = JSON.stringify(Object.assign(fixture(fx), { broadcaster: Object.assign(fixture(fx).broadcaster, { user_id: 113812015 }) }));
@@ -1317,18 +1453,17 @@ function statusOf(port, p, headers) {
     await signed('kicks-gifted', 'kicks.gifted', 'sx-kicks');
     await signed('subscription-gifts', 'channel.subscription.gifts', 'sx-gift');
     await signed('channel-followed', 'channel.followed', 'sx-follow');
-    await sleep(500);
-    const sf = first.frames.filter((x) => x.event === 'stats');
+    await until(() => statsFrames().length > 0);
+    const sf = statsFrames();
     check('stats: a burst of alerts sends one throttled stats frame', sf.length === 1 && sf[0].data.recent.length === 3, JSON.stringify(sf.map((x) => x.data.recent.length)));
     const g = JSON.parse((await eget(ep, '/stats')).body);
     check('GET /stats returns the snapshot', g.ok === true && g.recent.length === 3 && g.totals.follows === 1 && g.topKicks.length === 1, JSON.stringify(g.totals));
     check('GET /stats needs the key', (await get(ep, '/stats')).status === 401);
     const late = openSse(ep);
-    await sleep(150);
-    check('stats: a page connecting later gets the current stats at once', late.frames.length === 1 && late.frames[0].event === 'stats' && late.frames[0].data.recent.length === 3);
+    await greeted(late);
+    check('stats: a page connecting later gets the current stats at once', late.frames.map((x) => x.event).join() === GREETING && late.frames[2].data.recent.length === 3);
     late.close();
     await eget(ep, '/test-alert?kind=follow', 'POST');
-    await sleep(500);
     check('stats: a test alert from the studio is not counted', JSON.parse((await eget(ep, '/stats')).body).totals.follows === 1);
     check('POST /stats/reset: GET is refused (405)', (await eget(ep, '/stats/reset')).status === 405);
     check('POST /stats/reset: a foreign origin is refused (403)', (await eget(ep, '/stats/reset', 'POST', { Origin: 'http://evil.example' })).status === 403);
@@ -1336,12 +1471,11 @@ function statusOf(port, p, headers) {
     const rs = await eget(ep, '/stats/reset', 'POST', { Origin: 'null' });
     check('POST /stats/reset from the dock clears the stats', rs.status === 200 && JSON.parse((await eget(ep, '/stats')).body).recent.length === 0, rs.body);
     check('POST /stats/reset: a second request inside the gap gets 429', (await eget(ep, '/stats/reset', 'POST')).status === 429);
-    await sleep(500);
-    const lastFrame = first.frames.filter((x) => x.event === 'stats').pop();
+    await until(() => statsFrames().length > 1);
+    const lastFrame = statsFrames().pop();
     check('stats: the reset reaches the pages as an empty stats frame', lastFrame && lastFrame.data.recent.length === 0 && lastFrame.data.totals.kicks === 0);
     await signed('channel-followed', 'channel.followed', 'sx-follow-2');
     await signed('livestream-status-started', 'livestream.status.updated', 'sx-live');
-    await sleep(500);
     check('stats: the stream going live starts the numbers over', JSON.parse((await eget(ep, '/stats')).body).recent.length === 0);
     first.close();
     r.stop();
@@ -1351,10 +1485,11 @@ function statusOf(port, p, headers) {
   {
     const os = require('os');
     const fsx = require('fs');
+    const clock = mkClock(), lgs = quietLogger();
     const cfg = fsx.mkdtempSync(path.join(os.tmpdir(), 'kick-relay-site-'));
     fsx.writeFileSync(path.join(cfg, 'AYARLAR.local.js'), "window.KICK_OVERLAY_YEREL = { kickClientId: 'old-id', kickClientSecret: 'very-secret-value' };\n");
     const r = createRelay({ publicKeyPem: publicKey, accessKey: ACCESS_KEY, webhookPort: 0, eventsPort: 0, broadcasterUserId: '113812015',
-      configRoot: cfg, siteRoot: path.join(__dirname, '..'), fetchImpl: async () => { throw new Error('offline'); }, logger: quietLogger() });
+      configRoot: cfg, siteRoot: path.join(__dirname, '..'), fetchImpl: async () => { throw new Error('offline'); }, now: clock.now, logger: lgs });
     const { eventsPort: ep } = await r.start();
     const postJson = (p, body, headers) => get(ep, withKey(p), 'POST', Object.assign({ 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:' + ep }, headers || {}), JSON.stringify(body));
 
@@ -1390,39 +1525,58 @@ function statusOf(port, p, headers) {
     const savedBody = JSON.parse(saved.body);
     check('settings: POST /settings saves and answers with the new revision', saved.status === 200 && savedBody.ok === true && savedBody.channel === 'some_channel', saved.body);
     const file = fsx.readFileSync(path.join(cfg, 'AYARLAR.js'), 'utf8');
-    const vmx = require('vm');
-    const box = { window: {} };
-    vmx.runInNewContext(file, box);
-    const w = box.window.KICK_OVERLAY_AYARLAR;
+    const w = readWindow(file, 'KICK_OVERLAY_AYARLAR');
     check('settings: values are normalized, unknown keys and unsafe CSS are dropped, defaults are left out',
       w.channel === 'some_channel' && w.theme === 'neon' && w.followerGoal === 5000 && w.refreshSeconds === 10 && !('bilinmeyen' in w) && !('customCss' in w) && !('shape' in w) && !('kanal' in w), JSON.stringify(w));
     check('settings: the file is plain data (one assignment, no code)', /^\/\/[^\n]*\n\/\/[^\n]*\nwindow\.KICK_OVERLAY_AYARLAR = \{[\s\S]*\};\n$/.test(file));
     const got = JSON.parse((await eget(ep, '/settings')).body);
     check('settings: GET /settings returns what was saved, with English names', got.ok && got.settings.channel === 'some_channel' && got.credentials === true);
-    await sleep(600);
+    clock.advance(600);
     const eng = JSON.parse((await postJson('/settings', { settings: { channel: 'english_name', theme: 'holo' } })).body);
     check('settings: English names are accepted in a save too', eng.ok && eng.channel === 'english_name');
     await sleep(20);
     const rev1 = JSON.parse((await eget(ep, '/settings/rev')).body).rev;
     check('settings: the revision changes after a save', rev1 !== rev0 && rev1 > 0);
     check('settings: a second save inside the gap gets 429', (await postJson('/settings', { settings: {} })).status === 429);
-    await sleep(600);
+    clock.advance(600);
     await postJson('/settings', { settings: { kanal: 'other' } });
     check('settings: the previous file is kept as AYARLAR.backup.js', fsx.readFileSync(path.join(cfg, 'AYARLAR.backup.js'), 'utf8').includes('english_name'));
     check('settings: the served AYARLAR.js is the saved one', (await get(ep, '/AYARLAR.js')).body.includes('"other"'));
 
-    await sleep(600);
+    clock.advance(600);
     check('credentials: only one of the two fields is refused', (await postJson('/credentials', { clientId: 'abc', clientSecret: '' })).status === 400);
-    await sleep(600);
+    clock.advance(600);
     const cr = await postJson('/credentials', { clientId: 'new-id', clientSecret: 'new-secret' });
     check('credentials: POST /credentials saves them and never echoes the secret', cr.status === 200 && !cr.body.includes('new-secret') && JSON.parse(cr.body).saved === true);
     const localText = fsx.readFileSync(path.join(cfg, 'AYARLAR.local.js'), 'utf8');
     check('credentials: AYARLAR.local.js holds the new values', localText.includes('new-id') && localText.includes('new-secret') && !localText.includes('old-id'));
-    await sleep(600);
+    clock.advance(600);
     await postJson('/credentials', { clientId: '', clientSecret: '' });
     const health = JSON.parse((await eget(ep, '/health')).body);
     check('credentials: empty fields remove them; /health says subscribers is off', !fsx.readFileSync(path.join(cfg, 'AYARLAR.local.js'), 'utf8').includes('new-id') && health.features.subscribers === false && health.features.settings === true);
+
+    // A file with a typing error: reported when it is loaded, and repaired by the next save.
+    const pubPath = path.join(cfg, 'AYARLAR.js');
+    const savedNow = () => readWindow(fsx.readFileSync(pubPath, 'utf8'), 'KICK_OVERLAY_AYARLAR');
+    const brokenText = 'window.KICK_OVERLAY_AYARLAR = {\n  channel: "other"\n  theme: "neon"\n};\n';
+    fsx.writeFileSync(pubPath, brokenText);
+    fsx.utimesSync(pubPath, 1000, 1000);
+    await eget(ep, '/settings/rev');
+    await eget(ep, '/settings/rev');
+    check('settings: a syntax error in AYARLAR.js is logged once, with its line', lgs.warns.filter((x) => /AYARLAR\.js could not be read \(.+, line 3\)/.test(x)).length === 1, lgs.warns.join(' | '));
+    check('settings: the channel stays until the file can be read again', JSON.parse((await eget(ep, '/health')).body).channel === 'other');
+    clock.advance(600);
+    const repair = await postJson('/settings', { settings: { channel: 'repaired' } });
+    check('settings: a save replaces a broken AYARLAR.js and keeps it as the backup', repair.status === 200 && savedNow().channel === 'repaired' && fsx.readFileSync(path.join(cfg, 'AYARLAR.backup.js'), 'utf8') === brokenText, repair.body);
+    fsx.writeFileSync(pubPath, 'window.KICK_OVERLAY_AYARLAR = { channel: "a", apiBase: "https://api.example", tokenBase: "https://id.example", relayAddress: "http://127.0.0.1:9999" };\n');
+    clock.advance(600);
+    await postJson('/settings', { settings: { channel: 'b' } });
+    check('settings: a save keeps apiBase, tokenBase and relayAddress', savedNow().channel === 'b' && savedNow().apiBase === 'https://api.example' && savedNow().tokenBase === 'https://id.example' && savedNow().relayAddress === 'http://127.0.0.1:9999', JSON.stringify(savedNow()));
     r.stop();
+    fsx.writeFileSync(path.join(cfg, 'AYARLAR.local.js'), 'window.KICK_OVERLAY_YEREL = {\n  kickClientSecret: unquotedsecret123\n};\n');
+    const { loadConfig } = require(path.join(__dirname, '..', 'relay', 'config.js'));
+    const lw = loadConfig({ root: cfg, env: {} }).warnings;
+    check('settings: a warning about AYARLAR.local.js never quotes the file', lw.length === 1 && /AYARLAR\.local\.js could not be read \(ReferenceError, line 2\)/.test(lw[0]) && !lw[0].includes('unquotedsecret123'), lw.join());
     fsx.rmSync(cfg, { recursive: true, force: true });
   }
 
@@ -1437,6 +1591,8 @@ function statusOf(port, p, headers) {
     check('record: names, ids, pictures and text are replaced; the same person keeps one placeholder',
       red.sender.username === 'user_1' && red.broadcaster.username === 'user_1' && red.sender.user_id === 1001 && red.broadcaster.user_id === 1001
       && red.content === 'redacted text (11 chars)' && red.sender.profile_picture.includes('redacted') && red.badges[0].type === 'vip' && red.amount === 100, JSON.stringify(red));
+    const said = redact({ user_input: 'my address', reason: 'was rude', ban: { reason: 'spam' }, reward: { description: 'say my name', cost: 5 } });
+    check('record: reward input, ban reasons and descriptions are replaced too', said.user_input === 'redacted text (10 chars)' && said.reason === 'redacted text (8 chars)' && said.ban.reason === 'redacted text (4 chars)' && said.reward.description === 'redacted text (11 chars)' && said.reward.cost === 5, JSON.stringify(said));
     const dir = fsx.mkdtempSync(path.join(os.tmpdir(), 'kick-record-'));
     const r = createRelay({ publicKeyPem: publicKey, accessKey: ACCESS_KEY, webhookPort: 0, eventsPort: 0, broadcasterUserId: '113812015', credentials: false, channelSlug: '', recordDir: dir, logger: quietLogger() });
     const { webhookPort } = await r.start();
@@ -1472,6 +1628,7 @@ function statusOf(port, p, headers) {
     check('server mode: the public host is served', (await get(ep, '/studio.html', 'GET', H)).status === 200);
     check('server mode: another host is refused', (await get(ep, '/studio.html', 'GET', { Host: 'evil.example.test' })).status === 403);
     check('server mode: loopback still works', (await get(ep, '/studio.html')).status === 200);
+    check('server mode: the <page>.localhost names are not served', (await statusOf(ep, withKey('/events'), { Host: 'chat.localhost' })) === 403);
     const ks = await get(ep, '/AYARLAR.relay.js', 'GET', Object.assign({ 'Sec-Fetch-Site': 'same-origin' }, H));
     check('server mode: the key script never contains the key', ks.status === 200 && !ks.body.includes(ACCESS_KEY) && ks.body.includes('KICK_RELAY_SELF = true'));
     const ks2 = await get(ep, '/AYARLAR.relay.js');
@@ -1483,7 +1640,7 @@ function statusOf(port, p, headers) {
     check('server mode: another origin is refused', (await get(ep, withKey('/health'), 'GET', Object.assign({ Origin: 'https://evil.example.test' }, H))).status === 403);
     check('server mode: without the key the API answers 401', (await get(ep, '/health', 'GET', H)).status === 401);
     const sse = openSse(ep);
-    await new Promise((res) => setTimeout(res, 100));
+    await greeted(sse);
     const ts = String(Math.floor(Date.now() / 1000));
     const body = chatBody('srv-1', 'hello from the server');
     const okPost = await post(ep, { id: 'srv-1', ts, body, sig: sign('srv-1', ts, body, privateKey), headers: H });
@@ -1504,14 +1661,7 @@ function statusOf(port, p, headers) {
   // ---- Kick's realtime feed (relay/kick-live.js) against a fake socket ----
   {
     const { normalizeLive, createKickLive } = require('../relay/kick-live.js');
-    const sockets = [];
-    class FakeWS {
-      constructor(url) { this.url = url; this.sent = []; sockets.push(this); setTimeout(() => this.onopen && this.onopen(), 0); }
-      send(t) { this.sent.push(JSON.parse(t)); }
-      close() { this.closed = true; }
-      emit(obj) { if (this.onmessage) this.onmessage({ data: typeof obj === 'string' ? obj : JSON.stringify(obj) }); }
-      pub(event, data) { this.emit({ push: { channel: 'chatrooms.4242.v2', pub: { data: { event, data: JSON.stringify(data) } } } }); }
-    }
+    const { FakeWS, sockets } = fakeSockets();
     const fetches = [];
     const fakeFetch = async (url, init) => {
       fetches.push({ url: String(url), init });
@@ -1545,8 +1695,9 @@ function statusOf(port, p, headers) {
     const r = createRelay({ publicKeyPem: publicKey, accessKey: ACCESS_KEY, webhookPort: 0, eventsPort: 0, credentials: false, channelSlug: 'iacbi',
       kickLive: true, WebSocketImpl: FakeWS, fetchImpl: fakeFetch, logger: quietLogger() });
     const started = await r.start();
+    await started.ready;
     const sse = openSse(started.eventsPort);
-    await wait(80);
+    await greeted(sse);
     const ws = sockets[0];
     check('live: the relay asks for a token without any Kick app credentials', fetches.some((x) => x.url.includes('/realtime/auth/connection') && x.init.method === 'POST'));
     check('live: the token is used to connect', !!ws && !!ws.sent[0] && !!ws.sent[0].connect && ws.sent[0].connect.token === 'tk-1');
@@ -1618,6 +1769,252 @@ function statusOf(port, p, headers) {
     check('live: without WebSocket support it says which Node.js is needed', logs.some((m) => /Node\.js 22/.test(m)) && noWs.status().state === 'off');
     check('live: the status says the feed is unsupported there, and not where a WebSocket exists', noWs.status().unsupported === true && lv.status().unsupported === false);
     noWs.stop();
+  }
+
+  console.log('\n== relay: live feed, one socket and no crash');
+  {
+    const { createKickLive } = require('../relay/kick-live.js');
+    const { FakeWS, sockets } = fakeSockets();
+    const answers = [];     // one per token request, answered by hand
+    const slowFetch = () => new Promise((resolve) => answers.push(() => resolve(new Response(JSON.stringify({ data: { token: 't' } })))));
+    const lv = createKickLive({ fetchImpl: slowFetch, WebSocketImpl: FakeWS, onEvent() {}, logger: quietLogger() });
+    lv.follow('1');
+    lv.follow('2');
+    answers.forEach((a) => a());
+    await until(() => sockets.length > 0);
+    await sleep(30);
+    check('live: moving to another room while the token is on its way opens one socket', answers.length === 2 && sockets.length === 1, String(sockets.length));
+    sockets[0].emit({ id: 1, connect: {} });
+    check('live: that socket follows the new room', sockets[0].sent.some((m) => m.subscribe && m.subscribe.channel === 'chatrooms.2.v2'));
+    lv.follow('3');
+    lv.stop();
+    answers[2]();
+    await sleep(30);
+    check('live: stop leaves no socket behind, also not one still waiting for its token', sockets.length === 1 && sockets.every((s) => s.closed), String(sockets.length));
+
+    const seen = [], lg = quietLogger();
+    const bad = createKickLive({ fetchImpl: async () => new Response('{"data":{"token":"t"}}'), WebSocketImpl: FakeWS, logger: lg,
+      onEvent: (ev) => { if (ev.message !== 'fine') throw new Error('boom\r\nFAKE line'); seen.push(ev.message); } });
+    bad.follow('7');
+    await until(() => sockets.length === 2);
+    const say = (content) => sockets[1].pub('App\\Events\\ChatMessageEvent', { id: content, content, sender: { id: 1, username: 'x' } });
+    let threw = false;
+    try { say('a'); say('b'); say('fine'); } catch (e) { threw = true; }
+    check('live: an event that cannot be handled is skipped, and the next one still arrives', !threw && seen.join() === 'fine');
+    check('live: it is logged once, on one line', lg.warns.filter((w) => /skipped/.test(w)).length === 1 && !/[\r\n]/.test(lg.warns.join('')), JSON.stringify(lg.warns));
+    bad.stop();
+  }
+
+  // ---- a relay with both feeds, on a clock that stands still, with a page that collects its frames at once ----
+  const kickWorld = () => {
+    const w = { rooms: { iacbi: 4242 }, livestream: null, status: 200, headers: {}, lookups: 0, down: null };
+    w.fetch = async (url) => {
+      if (String(url).includes('/realtime/auth/connection')) return new Response('{"data":{"token":"t"}}');
+      const m = /\/api\/v2\/channels\/([a-z0-9_-]+)$/.exec(String(url));
+      if (!m) return new Response('{}', { status: 404 });
+      w.lookups++;
+      if (w.down) await w.down;
+      if (w.status !== 200) return new Response('{}', { status: w.status, headers: w.headers });
+      if (!w.rooms[m[1]]) return new Response('{}', { status: 404 });
+      return new Response(JSON.stringify({ id: 9, user_id: 113812015, slug: m[1], chatroom: { id: w.rooms[m[1]] }, livestream: w.livestream }));
+    };
+    return w;
+  };
+  async function bothFeeds(extra) {
+    const clock = (extra && extra.clock) || mkClock(), world = (extra && extra.world) || kickWorld(), lg = quietLogger();
+    const { FakeWS, sockets } = fakeSockets();
+    const opts = Object.assign({ publicKeyPem: publicKey, accessKey: ACCESS_KEY, webhookPort: 0, eventsPort: 0, credentials: false, channelSlug: 'iacbi',
+      kickLive: true, WebSocketImpl: FakeWS, fetchImpl: world.fetch, logger: lg, now: clock.now }, extra);
+    delete opts.clock; delete opts.world;
+    const r = createRelay(opts);
+    const started = await r.start();
+    await started.ready;
+    const frames = [];
+    r.clients.add({ writableLength: 0, write(f) { frames.push(f); return true; }, destroy() {}, end() {} });
+    let seq = 0;
+    const webhook = (type, obj) => {
+      const id = 'd-' + (++seq), ts = String(Math.floor(clock.now() / 1000)), body = JSON.stringify(Object.assign({ broadcaster: { user_id: 113812015 } }, obj));
+      return post(started.webhookPort, { id, ts, body, sig: sign(id, ts, body, privateKey), type });
+    };
+    const ws = async () => { await until(() => sockets.length > 0); return sockets[sockets.length - 1]; };
+    return {
+      r, clock, world, lg, sockets, ep: started.eventsPort, webhook, ws,
+      hook: (id, content) => webhook('chat.message.sent', { message_id: id, sender: { user_id: 1, username: 'Viewer' }, content }),
+      live: async (id, content) => (await ws()).pub('App\\Events\\ChatMessageEvent', { id, content, sender: { id: 1, username: 'viewer' } }),
+      kinds: (k) => frames.filter((f) => f.startsWith(`event: ${k}\n`)).map((f) => JSON.parse(/^data: (.+)$/m.exec(f)[1])),
+      shown() { return this.kinds('chat').map((x) => x.id).join(); }
+    };
+  }
+
+  console.log('\n== relay: one event from two feeds');
+  {
+    // Each order starts with a fresh relay: the first id seen on both feeds changes how the rest is matched.
+    const order = async (name, steps, want) => {
+      const b = await bothFeeds();
+      for (const [src, id, text, wait] of steps) {
+        if (wait) b.clock.advance(wait);
+        await (src === 'w' ? b.hook(id, text) : b.live(id, text));
+      }
+      check('dedupe: ' + name, b.shown() === want, b.shown());
+      b.r.stop();
+    };
+    await order('the same text twice, same ids: n1 webhook, n1 live, n2 live, n2 webhook', [['w', 'n1', 'gg'], ['l', 'n1', 'gg'], ['l', 'n2', 'gg'], ['w', 'n2', 'gg']], 'n1,n2');
+    await order('the same ids, webhooks first', [['w', 'n1', 'gg'], ['w', 'n2', 'gg'], ['l', 'n1', 'gg'], ['l', 'n2', 'gg']], 'n1,n2');
+    await order('the same ids, live first', [['l', 'n1', 'gg'], ['l', 'n2', 'gg'], ['w', 'n1', 'gg'], ['w', 'n2', 'gg']], 'n1,n2');
+    await order('the same ids, crossing: a wrong text match is made good by the other copy', [['w', 'n1', 'gg'], ['l', 'n2', 'gg'], ['l', 'n1', 'gg'], ['w', 'n2', 'gg']], 'n1,n2');
+    await order('once ids are known to match, a message only one feed brings is never dropped for its text', [['w', 'n1', 'gg'], ['l', 'n1', 'gg'], ['w', 'n2', 'gg'], ['l', 'n3', 'gg']], 'n1,n2,n3');
+    await order('the same text twice, ids differ per feed: w1, l1, l2, w2', [['w', 'w1', 'gg'], ['l', 'l1', 'gg'], ['l', 'l2', 'gg'], ['w', 'w2', 'gg']], 'w1,l2');
+    await order('ids differ per feed, webhooks first', [['w', 'w1', 'gg'], ['w', 'w2', 'gg'], ['l', 'l1', 'gg'], ['l', 'l2', 'gg']], 'w1,w2');
+    await order('ids differ per feed, three equal messages and one missing copy', [['w', 'w1', 'gg'], ['l', 'l1', 'gg'], ['l', 'l2', 'gg'], ['l', 'l3', 'gg']], 'w1,l2,l3');
+    await order('a webhook 8 s late with the same id is still a copy', [['l', 'n1', 'gg'], ['w', 'n1', 'gg', 8000]], 'n1');
+    await order('a webhook 4 minutes late with the same id is still a copy', [['l', 'n1', 'gg'], ['w', 'n1', 'gg', 240000]], 'n1');
+    await order('a late copy does not hide the next message', [['l', 'n1', 'gg'], ['w', 'n1', 'gg', 8000], ['w', 'n2', 'gg'], ['l', 'n2', 'gg']], 'n1,n2');
+    await order('after 5 s an equal text with another id is a new message', [['l', 'l1', 'gg'], ['w', 'w2', 'gg', 8000]], 'l1,w2');
+
+    const b = await bothFeeds();
+    const gift = async (src) => (src === 'w'
+      ? b.webhook('channel.subscription.gifts', { gifter: { user_id: 5, username: 'santa' }, giftees: [{ user_id: 6, username: 'a' }] })
+      : (await b.ws()).pub('App\\Events\\GiftedSubscriptionsEvent', { gifted_usernames: ['a'], gifter_username: 'santa' }));
+    await gift('w'); await gift('l');
+    check('dedupe: a gift from both feeds is one alert', b.kinds('gift').length === 1);
+    await gift('l');
+    check('dedupe: an equal second gift is shown, whichever feed brings it', b.kinds('gift').length === 2);
+    await gift('w');
+    check('dedupe: and its copy is not', b.kinds('gift').length === 2 && b.r.stats.snapshot().totals.gifted === 2);
+
+    const ws = await b.ws();
+    ws.pub('App\\Events\\GiftedSubscriptionsEvent', { gifted_usernames: ['a', 'b'], gifter_username: '__proto__' });
+    ws.pub('KicksGifted', { sender: { id: 7, username: 'constructor' }, gift: { name: 'Rocket', amount: 100 } });
+    const snap = b.r.stats.snapshot();
+    check('live: users named "__proto__" and "constructor" are counted and shown', snap.topGifters[0].name === '__proto__' && snap.topKicks[0].name === 'constructor' && b.kinds('kicks').length === 1 && !('count' in {}) && !b.lg.warns.length, JSON.stringify(snap.topGifters));
+    b.r.stop();
+  }
+
+  console.log('\n== relay: a new stream starts the stats over, without a Kick app');
+  {
+    const fs = require('fs');
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ko-relay-stream-'));
+    const statsFile = path.join(dir, 'stats.json');
+    const kickTime = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');     // UTC, without a zone, as kick.com writes it
+    const MIN = 60000;
+    const b = await bothFeeds({ statsFile, streamCheckMs: 15 });
+    const starts = (x) => x.lg.logs.filter((l) => /new stream started/.test(l)).length;
+    // Lets at least one full check run on fresh channel data.
+    const lookAgain = async (x) => { x.clock.advance(MIN); const n = x.world.lookups; return until(() => x.world.lookups > n).then((ok) => sleep(20).then(() => ok)); };
+    const follows = (x) => x.r.stats.snapshot().totals.follows;
+    b.r.stats.record({ kind: 'follow', username: 'before' });
+    b.r.stats.record({ kind: 'kicks', username: 'before', amount: 10 });
+    await lookAgain(b);
+    check('stream: offline channel data changes nothing', starts(b) === 0 && follows(b) === 1);
+    b.clock.advance(MIN);
+    const startAt = Math.floor(b.clock.now() / 1000) * 1000 + 1000;
+    b.clock.advance(startAt - b.clock.now());
+    b.r.stats.record({ kind: 'follow', username: 'early' });
+    b.r.stats.record({ kind: 'gift', username: 'early', count: 3 });
+    b.world.livestream = { is_live: true, start_time: kickTime(startAt) };
+    await lookAgain(b);
+    await until(() => starts(b) > 0);
+    const s1 = b.r.stats.snapshot();
+    check('stream: a start in the channel data resets the numbers', starts(b) === 1 && s1.totals.kicks === 0 && !s1.recent.some((e) => e.name === 'before'), JSON.stringify(s1.totals));
+    check('stream: events between the start and its detection are kept, in order', s1.totals.follows === 1 && s1.totals.gifted === 3 && s1.recent.map((e) => e.kind).join() === 'gift,follow' && s1.topGifters[0].count === 3 && s1.subTimes.length === 1, JSON.stringify(s1));
+    b.r.stats.record({ kind: 'follow', username: 'later' });
+    for (let i = 0; i < 3; i++) await lookAgain(b);
+    check('stream: one stream resets once', starts(b) === 1 && follows(b) === 2);
+    await b.webhook('livestream.status.updated', { is_live: true, title: 'T', started_at: new Date(startAt).toISOString() });
+    check('stream: a webhook for a stream already counted resets nothing', follows(b) === 2 && b.kinds('live').length === 1);
+    b.r.stats.reset();
+    b.r.stats.record({ kind: 'follow', username: 'after-dock-reset' });
+    await b.webhook('livestream.status.updated', { is_live: true, title: 'T', started_at: new Date(startAt).toISOString() });
+    check('stream: not after a reset from the dock either', follows(b) === 1);
+    b.r.stop();
+    const stoppedAt = b.world.lookups;
+    b.clock.advance(MIN);
+    await sleep(60);
+    check('stream: stopping the relay stops the check', b.world.lookups === stoppedAt);
+
+    const c = await bothFeeds({ statsFile, streamCheckMs: 15, clock: b.clock, world: b.world });
+    for (let i = 0; i < 2; i++) await lookAgain(c);
+    check('stream: a relay restarted mid-stream keeps the numbers', starts(c) === 0 && follows(c) === 1);
+    await c.webhook('livestream.status.updated', { is_live: true, title: 'T', started_at: new Date(startAt).toISOString() });
+    check('stream: and still knows which stream they belong to', follows(c) === 1);
+
+    // The webhook first, on a computer whose clock is a minute behind Kick's: the channel data must not reset again.
+    c.clock.advance(60 * MIN);
+    c.r.stats.record({ kind: 'follow', username: 'old' });
+    const second = c.clock.now() + MIN;
+    await c.webhook('livestream.status.updated', { is_live: true, title: 'T2', started_at: new Date(second).toISOString() });
+    check('stream: the next stream resets again, by webhook', follows(c) === 0);
+    c.r.stats.record({ kind: 'follow', username: 'new' });
+    c.world.livestream = { is_live: true, created_at: kickTime(second + 5000) };
+    for (let i = 0; i < 3; i++) await lookAgain(c);
+    check('stream: the channel data then does not repeat it', starts(c) === 0 && follows(c) === 1);
+
+    c.world.status = 429; c.world.headers = { 'Retry-After': '90' };
+    await lookAgain(c);
+    const blocked = c.world.lookups;
+    c.clock.advance(30000);
+    await sleep(60);
+    check('stream: when Kick asks the relay to wait, the check waits too', c.world.lookups === blocked);
+    c.world.status = 200;
+    c.clock.advance(MIN + 1000);
+    check('stream: and goes on afterwards', await until(() => c.world.lookups > blocked));
+    c.r.stop();
+
+    // A page's own /channel request is as good as the check.
+    const d = await bothFeeds();
+    d.r.stats.record({ kind: 'follow', username: 'old' });
+    d.clock.advance(5 * MIN);
+    d.world.livestream = { is_live: true, start_time: kickTime(d.clock.now() - MIN) };
+    d.world.rooms.other = 1;
+    await eget(d.ep, '/channel?slug=other');
+    check('stream: another channel going live is not this stream', starts(d) === 0 && follows(d) === 1);
+    await eget(d.ep, '/channel?slug=iacbi');
+    check('stream: a start seen by a page that asked for the channel counts', starts(d) === 1 && follows(d) === 0);
+    d.r.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  console.log('\n== relay: following the saved channel');
+  {
+    const fs = require('fs');
+    const cfg = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ko-relay-follow-'));
+    const file = path.join(cfg, 'AYARLAR.js');
+    let mtime = 1000;
+    const edit = (text) => { fs.writeFileSync(file, text); mtime += 10; fs.utimesSync(file, mtime, mtime); };
+    const channel = (name) => edit(`window.KICK_OVERLAY_AYARLAR = { channel: "${name}" };\n`);
+    channel('iacbi');
+    const b = await bothFeeds({ channelSlug: undefined, configRoot: cfg, siteRoot: path.join(__dirname, '..') });
+    b.world.rooms.second = 5151;
+    const room = async () => JSON.parse((await eget(b.ep, '/health')).body).live.room;
+    const poll = () => eget(b.ep, '/settings/rev');
+    check('channel: the saved channel is followed', (await room()) === '4242');
+    channel('second');
+    await poll();
+    check('channel: a hand edit of AYARLAR.js moves the feed', await until(async () => (await room()) === '5151') && JSON.parse((await eget(b.ep, '/health')).body).channel === 'second');
+    edit('window.KICK_OVERLAY_AYARLAR = { channel: "third" theme: "neon" };\n');
+    await poll();
+    check('channel: a typing error in the file does not stop the running chat', (await room()) === '5151');
+    const last = await b.ws();
+    channel('unknown_name');
+    await poll();
+    check('channel: when the new channel cannot be looked up, the old room is left all the same', (await room()) === '' && last.closed === true);
+    await until(() => b.lg.warns.some((x) => /unknown_name/.test(x)));
+    check('channel: the log says that Kick was not reached for it', b.lg.warns.some((x) => /could not reach Kick for channel "unknown_name"/.test(x)), b.lg.warns.join(' | '));
+    b.r.stop();
+    fs.rmSync(cfg, { recursive: true, force: true });
+
+    // Kick does not answer at all: the relay is up anyway.
+    const world = kickWorld(), { FakeWS, sockets } = fakeSockets();
+    let release = () => {};
+    world.down = new Promise((r) => { release = () => r(); });
+    const r = createRelay({ publicKeyPem: publicKey, accessKey: ACCESS_KEY, webhookPort: 0, eventsPort: 0, credentials: false, channelSlug: 'iacbi', kickLive: true, WebSocketImpl: FakeWS, fetchImpl: world.fetch, logger: quietLogger() });
+    const started = await Promise.race([r.start(), sleep(5000).then(() => null)]);
+    check('start: the relay runs before Kick answers', !!started && started.chat === false && (await eget(started.eventsPort, '/health')).status === 200);
+    release();
+    check('start: `ready` settles once it has', !!started && (await started.ready).chat === true);
+    r.stop();
+    await sleep(30);
+    check('start: a relay stopped meanwhile leaves no socket open', sockets.every((s) => s.closed), String(sockets.length));
   }
 
   const failed = results.filter((ok) => !ok).length;
