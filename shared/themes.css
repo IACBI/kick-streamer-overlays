@@ -517,7 +517,6 @@ html.ko-quiet .cd-fill { transition: none; }
   display: flex; align-items: baseline; gap: 7px; white-space: nowrap; text-shadow: var(--text-shadow);
 }
 .ko-label span { font-weight: 700; font-size: var(--size-lbl); color: var(--text); }
-.ko-label .ko-sep { font-weight: 400; color: var(--muted); }
 .ko-chip {
   display: inline-block; margin-inline-start: 8px; padding: 2px 8px; border-radius: 999px;
   font-size: 12px; font-weight: 800; color: var(--chip-text); background: var(--chip-fill, var(--chip-bg));
