@@ -312,6 +312,7 @@
   function setLang(next) {
     lang = LANGS.indexOf(next) >= 0 ? next : 'en';
     applyI18n();
+    showActiveTab();
     update();
     saveUi();
   }
@@ -450,8 +451,25 @@
       var g = $(overlayById(activeId).group);
       if (g && !g.open) g.open = true;
     }
+    showActiveTab();
     renderFrame();
     saveUi();
+  }
+
+  // On a narrow window the tabs scroll sideways: bring the selected one into view without moving the page.
+  function showActiveTab() {
+    var strip = $('sekmeler'), tab = $('tab-' + activeId);
+    if (!tab || !(strip.scrollWidth > strip.clientWidth)) return;
+    strip.scrollLeft += tab.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - tab.offsetWidth) / 2;
+  }
+
+  // Loads the preview. Setting src again would add a step to the browser's history for every edit, and Back would
+  // then rewind the picture but not the form, so only the first load uses it.
+  function loadFrame(url) {
+    var w = frame.getAttribute('src') ? frame.contentWindow : null;
+    frame.setAttribute('data-src', url);
+    if (w) w.location.replace(new URL(url, window.location.href).href);
+    else frame.setAttribute('src', url);
   }
 
   function setBackground(id) {
@@ -482,7 +500,7 @@
       // An edit to the overlay already shown reloads it without its intro (sessiz=1), so a colour tweak does not
       // replay the count-up. A new tab, live data or a change of the motion setting itself still shows the intro.
       var calm = !live && o.file === frameFile && s.animasyon === frameMotion;
-      frame.setAttribute('src', calm ? url + '&sessiz=1' : url);
+      loadFrame(calm ? url + '&sessiz=1' : url);
       frameUrl = url; frameFile = o.file; frameMotion = s.animasyon;
     }
     frameSize = sizeOf(o, s);
@@ -520,7 +538,10 @@
     var o = frameSize;
     var availW = stage.clientWidth - 24;
     var compact = window.innerWidth < 1000;
-    var maxH = compact ? Math.max(90, window.innerHeight * 0.2) : Math.max(180, window.innerHeight * 0.62);
+    // Beside the settings the whole panel should fit the window (32px of margins, 26px of stage padding and border),
+    // so a tall overlay leaves room for the controls under it. 260px keeps chat recognisable on a very short one.
+    var room = window.innerHeight - 32 - (preview.offsetHeight - stage.offsetHeight) - 26;
+    var maxH = compact ? Math.max(90, window.innerHeight * 0.2) : Math.max(260, Math.min(window.innerHeight * 0.62, room));
     var k = Math.min(1, availW > 0 ? availW / o.w : 1, maxH / o.h);
     fit.style.width = Math.round(o.w * k) + 'px';
     fit.style.height = Math.round(o.h * k) + 'px';

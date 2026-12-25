@@ -461,7 +461,7 @@ async function offlineChecks() {
 
   await st.eval(`(() => { const k = document.getElementById('kanal'); k.value = 'Test_Kanal'; k.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-preset="neon"]').click(); })()`);
   await sleep(600);
-  const set = await st.eval(`({ follower: ${urlOf('follower')}, chat: ${urlOf('chat')}, ticker: ${urlOf('ticker')}, warn: !document.querySelector('[data-card="follower"] .st-card-warn').hidden, src: document.getElementById('onizleme').getAttribute('src') })`);
+  const set = await st.eval(`({ follower: ${urlOf('follower')}, chat: ${urlOf('chat')}, ticker: ${urlOf('ticker')}, warn: !document.querySelector('[data-card="follower"] .st-card-warn').hidden, src: document.getElementById('onizleme').getAttribute('data-src') })`);
   check('studio: link carries the lowercase channel and the preset look', /channel=test_kanal/.test(set.follower) && /theme=neon/.test(set.follower) && /shape=rounded/.test(set.follower), set.follower);
   check('studio: a link holds only the settings that overlay reads', !/chatMaxMessages|countdown|announcement/.test(set.follower) && !/followerGoal/.test(set.chat), set.follower + ' | ' + set.chat);
   check('studio: the accent color is URL-encoded, no secret keys', /accent=%2339ff14/.test(set.follower) && !/client|secret/i.test(set.follower), set.follower);
@@ -472,16 +472,16 @@ async function offlineChecks() {
   check('studio: the "Live data" toggle is shown for a bar overlay and starts off', live1.hidden === false && live1.pressed === 'false', JSON.stringify(live1));
   await st.eval(`document.getElementById('pv-canli').click()`);
   await sleep(400);
-  const live2 = await st.eval(`({ src: document.getElementById('onizleme').getAttribute('src'), pressed: document.getElementById('pv-canli').getAttribute('aria-pressed') })`);
+  const live2 = await st.eval(`({ src: document.getElementById('onizleme').getAttribute('data-src'), pressed: document.getElementById('pv-canli').getAttribute('aria-pressed') })`);
   check('studio: clicking "Live data" drops onizleme=1 from the preview', !/onizleme=1/.test(live2.src) && /kanal=test_kanal/.test(live2.src) && live2.pressed === 'true', JSON.stringify(live2));
   await st.eval(`document.getElementById('pv-canli').click()`);
   await sleep(400);
-  const live3 = await st.eval(`({ src: document.getElementById('onizleme').getAttribute('src'), pressed: document.getElementById('pv-canli').getAttribute('aria-pressed') })`);
+  const live3 = await st.eval(`({ src: document.getElementById('onizleme').getAttribute('data-src'), pressed: document.getElementById('pv-canli').getAttribute('aria-pressed') })`);
   check('studio: clicking it again returns to sample data', /onizleme=1/.test(live3.src) && live3.pressed === 'false', JSON.stringify(live3));
 
   await st.eval(`document.getElementById('tab-chat').click()`);
   await sleep(500);
-  const tab = await st.eval(`({ src: document.getElementById('onizleme').getAttribute('src'), sel: document.getElementById('tab-chat').getAttribute('aria-selected'), open: document.getElementById('g-chat').open, w: document.getElementById('onizleme').getAttribute('width') })`);
+  const tab = await st.eval(`({ src: document.getElementById('onizleme').getAttribute('data-src'), sel: document.getElementById('tab-chat').getAttribute('aria-selected'), open: document.getElementById('g-chat').open, w: document.getElementById('onizleme').getAttribute('width') })`);
   check('studio: choosing the chat tab loads chat.html at 460 px and opens its settings group', /^chat\.html\?/.test(tab.src) && tab.sel === 'true' && tab.open && tab.w === '460', JSON.stringify(tab));
 
   await st.eval(`document.querySelector('[data-lang="en"]').click()`);

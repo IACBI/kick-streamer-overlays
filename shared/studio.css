@@ -89,11 +89,11 @@ a { color: var(--st-focus); }
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
 }
 .st-brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 320px; }
-.st-mark {
+.st-brand .st-mark {
   flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
   background: linear-gradient(135deg, #53fc18, #1fa400); color: #07130a; box-shadow: 0 6px 18px rgb(83 252 24 / 28%);
 }
-.st-mark svg { width: 22px; height: 22px; }
+.st-brand .st-mark svg { width: 22px; height: 22px; }
 h1 { font-size: 21px; font-weight: 800; letter-spacing: -0.015em; }
 .st-lead { color: var(--st-muted); font-size: 14px; }
 
@@ -186,7 +186,7 @@ input[type="text"], input[type="number"], input[type="password"], select, textar
 input:hover, select:hover, textarea:hover { border-color: var(--st-muted); }
 input[type="number"] { font-variant-numeric: tabular-nums; }
 select { appearance: auto; }
-input::placeholder { color: var(--st-muted); opacity: .7; }
+input::placeholder { color: var(--st-muted); opacity: .9; }
 input[type="color"] {
   width: 48px; height: 42px; padding: 3px; background: var(--st-field); border: 1px solid var(--st-line-strong);
   border-radius: 10px; cursor: pointer; flex: 0 0 auto;
@@ -316,7 +316,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 
 /* ---- Live preview ---- */
 .st-preview { min-width: 0; }
-.st-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: thin; }
+.st-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 10px; scrollbar-width: thin; }
 .st-tab {
   flex: 0 0 auto; min-height: 40px; padding: 0 14px; border: 1px solid var(--st-line-strong); border-radius: 999px;
   background: var(--st-raised); color: var(--st-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
@@ -364,6 +364,8 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 /* Relay check: one line per condition; the mark carries the colour and the text says what to do. */
 .st-diag { list-style: none; padding-inline-start: 0; margin-top: 8px; }
 .st-diag li { display: grid; grid-template-columns: 1.4em 1fr; gap: 4px; }
+/* What follows the text (an address to copy and its button) goes under the text, not into the mark's column. */
+.st-diag li > :nth-child(n+3) { grid-column: 2; justify-self: start; }
 .st-diag .st-mark { font-weight: 800; }
 .st-diag .is-ok .st-mark { color: var(--st-ok); }
 .st-diag .is-warn .st-mark { color: var(--st-warn); }
@@ -433,13 +435,13 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  * { transition: none !important; }
+  *, *::before, *::after { transition: none !important; }
 }
 
 /* Opened from the relay: one save applies the settings to every overlay. */
-.st-savebar { margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--st-accent, currentColor); border-radius: 12px; }
+.st-savebar { margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--st-primary); border-radius: 12px; }
 .st-savebar .st-note { margin-top: 0; }
-.st-savebar.is-dirty { box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-accent, #53fc18) 35%, transparent); }
+.st-savebar.is-dirty { box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-primary) 35%, transparent); }
 
 /* The same save, floating at the bottom edge while there is something to save. The page gets room under its last
    section, and the toast moves above the bar. */
@@ -458,12 +460,14 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
   .st-savefloat .st-btn { flex: 1 1 auto; }
 }
 body.has-savebar { padding-bottom: 88px; }
+/* A control reached with the keyboard stops above the bar instead of under it. */
+html:has(body.has-savebar) { scroll-padding-bottom: 96px; }
 body.has-savebar .st-toast { bottom: 100px; }
 
 /* Live features checklist, filled from the relay's /health while the studio is open from the relay. */
 .st-checklist { margin-top: 14px; }
 .st-checklist h3 { margin: 0 0 6px; }
-.st-checklist .st-linkbtn { margin-inline-start: 6px; }
+.st-checklist + .st-hint { margin-top: 12px; }
 .st-checklist code { overflow-wrap: anywhere; }
 
 /* ---- Look links (share and apply a look) ---- */
@@ -471,5 +475,5 @@ body.has-savebar .st-toast { bottom: 100px; }
 .st-look input { flex: 1 1 140px; min-width: 0; }
 
 /* ---- Server mode: access key ---- */
-.st-keygate { max-width: 1280px; margin: 16px auto 0; padding: 16px 20px; border: 1px solid var(--st-accent, currentColor); border-radius: 12px; }
+.st-keygate { max-width: 1280px; margin: 16px auto 0; padding: 16px 20px; border: 1px solid var(--st-primary); border-radius: 12px; }
 .st-keygate h2 { margin: 0 0 6px; font-size: 1.05rem; }
