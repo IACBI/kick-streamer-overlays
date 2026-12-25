@@ -12,7 +12,7 @@ class El {
   constructor(tag) {
     this.tagName = tag.toUpperCase();
     this.attrs = {};
-    this.children = [];
+    this.nodes = [];
     this.parent = null;
     this.listeners = {};
     this.style = { setProperty() {} };
@@ -45,25 +45,30 @@ class El {
     this._checked = !!v;
     if (v && this.type === 'radio') this.root().all().forEach((e) => { if (e !== this && e.type === 'radio' && e.name === this.name) e._checked = false; });
   }
-  get textContent() { return this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join(''); }
-  set textContent(v) { this.children = v === '' ? [] : [String(v)]; }
-  set innerHTML(v) { this.children = []; parseInto(this, v); }
+  get textContent() { return this.nodes.map((c) => (typeof c === 'string' ? c : c.textContent)).join(''); }
+  set textContent(v) { this.nodes = v === '' ? [] : [String(v)]; }
+  set innerHTML(v) { this.nodes = []; parseInto(this, v); }
+  get children() { return this.nodes.filter((c) => typeof c !== 'string'); }
   root() { return this.parent ? this.parent.root() : this; }
-  all() { return this.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...c.all()])); }
-  appendChild(c) { this.children.push(c); if (typeof c !== 'string') c.parent = this; return c; }
+  all() { return this.nodes.flatMap((c) => (typeof c === 'string' ? [] : [c, ...c.all()])); }
+  appendChild(c) { this.nodes.push(c); if (typeof c !== 'string') c.parent = this; return c; }
   append(...list) { list.forEach((c) => this.appendChild(c)); }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
+  remove() { if (this.parent) this.parent.nodes = this.parent.nodes.filter((c) => c !== this); }
   matches(compound) {
     return compound.match(/^[a-z]+|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:last-child/g).every((part) => {
       if (part[0] === '#') return this.id === part.slice(1);
       if (part[0] === '.') return this.classList.contains(part.slice(1));
-      if (part === ':last-child') return this.parent.children.filter((c) => typeof c !== 'string').pop() === this;
+      if (part === ':last-child') return this.parent.children.pop() === this;
       const attr = /^\[([\w-]+)(?:="(.*)")?\]$/.exec(part);
       if (attr) return attr[1] in this.attrs && (attr[2] === undefined || this.attrs[attr[1]] === attr[2]);
       return this.tagName === part.toUpperCase();
     });
   }
   querySelectorAll(selector) {
+    if (selector.includes(',')) {
+      const any = selector.split(',').map((one) => this.querySelectorAll(one));
+      return this.all().filter((el) => any.some((hits) => hits.includes(el)));
+    }
     const parts = selector.trim().split(/\s+(?![^[]*\])/);
     return this.all().filter((el) => {
       if (!el.matches(parts[parts.length - 1])) return false;
@@ -422,6 +427,18 @@ async function testStudio() {
     ok(/valid/.test(opened.$('lookStatus').textContent), 'said for a link opened in the studio too');
     const served = await openStudio({ served: 'http://127.0.0.1:8790', route: (c) => (c.url.endsWith('/settings') ? { ok: true, settings: { kanal: 'x' } } : null), search: '?theme=neon' });
     ok(/save/i.test(served.$('lookStatus').textContent), served.$('lookStatus').textContent);
+  });
+
+  await check('studio in Arabic: sizes, code, addresses and names keep their left-to-right order', async () => {
+    const s = await openStudio({ language: 'ar' });
+    eq(s.doc.documentElement.dir, 'rtl', 'page direction');
+    const ltr = (el) => el.getAttribute('dir') === 'ltr';
+    ['cikti', 'ozelCss', 'relayAdresi', 'renkMetin', 'kanal', 'lookInput', 'geriSayimSaat', 'sohbetGizliKullanicilar', 'kickClientId', 'kickClientSecret', 'anahtarGir', 'pv-boyut']
+      .forEach((id) => ok(ltr(s.$(id)), id));
+    s.doc.querySelectorAll('[data-url]').forEach((el) => ok(ltr(el), 'link ' + el.getAttribute('data-url')));
+    s.doc.querySelectorAll('.st-card-size').forEach((el) => ok(el.querySelector('bdi') && ltr(el.querySelector('bdi')), 'size chip'));
+    const texts = JSON.parse(fs.readFileSync(path.join(ROOT, 'i18n', 'studio', 'ar.json'), 'utf8')).ui;
+    eq(Object.keys(texts).filter((k) => /\d ×/.test(texts[k].replace(/\u2066\d+ × \d+\u2069/g, ''))), [], 'sizes inside sentences are isolated');
   });
 }
 

@@ -510,7 +510,11 @@
       name.className = 'st-card-name';
       var size = document.createElement('span');
       size.className = 'st-card-size';
-      size.textContent = sizeText(o);
+      // Isolated, or a right-to-left page turns it into 90 × 520. On the chip itself, dir would also flip its margin.
+      var sizeLabel = document.createElement('bdi');
+      sizeLabel.setAttribute('dir', 'ltr');
+      sizeLabel.textContent = sizeText(o);
+      size.appendChild(sizeLabel);
       // Short chip here; the full explanation sits once above the cards (#kanal-uyari).
       var warn = document.createElement('span');
       warn.className = 'st-card-warn';
@@ -528,6 +532,7 @@
       input.type = 'text';
       input.readOnly = true;
       input.setAttribute('data-url', o.id);
+      input.setAttribute('dir', 'ltr');
       input.addEventListener('focus', function () { input.select(); });
       var copy = document.createElement('button');
       copy.type = 'button';
@@ -566,7 +571,7 @@
       var input = card.querySelector('[data-url]');
       var url = overlayUrl(o, s);
       if (input.value !== url) input.value = url;
-      card.querySelector('.st-card-size').textContent = sizeText(sizeOf(o, s));
+      card.querySelector('.st-card-size bdi').textContent = sizeText(sizeOf(o, s));
       card.querySelector('.st-card-warn').hidden = !(o.needsChannel && !s.kanal);
     });
     $('kanal-uyari').hidden = !!s.kanal;

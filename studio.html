@@ -70,7 +70,7 @@
   <p class="st-note" data-i18n="key.intro"></p>
   <form id="anahtarForm" class="st-look" autocomplete="off">
     <label class="st-sr" for="anahtarGir" data-i18n="key.label"></label>
-    <input id="anahtarGir" type="password" spellcheck="false" autocomplete="current-password" data-i18n-ph="key.label">
+    <input id="anahtarGir" dir="ltr" type="password" spellcheck="false" autocomplete="current-password" data-i18n-ph="key.label">
     <button type="submit" class="st-btn st-btn--primary" data-i18n="key.enter"></button>
   </form>
   <p class="st-status" id="anahtar-durum" role="status" aria-live="polite"></p>
@@ -88,7 +88,7 @@
         <h2 id="s1"><span class="st-num">1</span><span data-i18n="s1.title"></span></h2>
         <div class="st-field">
           <label class="st-label" for="kanal" data-i18n="f.kanal"></label>
-          <input id="kanal" name="kanal" type="text" maxlength="40" placeholder="ornek_kanal" autocapitalize="none" spellcheck="false" />
+          <input id="kanal" dir="ltr" name="kanal" type="text" maxlength="40" placeholder="ornek_kanal" autocapitalize="none" spellcheck="false" />
           <p class="st-hint" data-i18n="h.kanal"></p>
         </div>
       </section>
@@ -104,7 +104,7 @@
           <div class="st-look">
             <button type="button" class="st-btn st-btn--small" id="lookCopy" data-i18n="look.copy"></button>
             <label class="st-sr" for="lookInput" data-i18n="look.inputLabel"></label>
-            <input id="lookInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" data-i18n-ph="look.placeholder">
+            <input id="lookInput" dir="ltr" type="text" inputmode="url" autocomplete="off" spellcheck="false" data-i18n-ph="look.placeholder">
             <button type="button" class="st-btn st-btn--small" id="lookApply" data-i18n="look.apply"></button>
           </div>
           <p class="st-status" id="lookStatus" role="status" aria-live="polite"></p>
@@ -138,7 +138,7 @@
           <span class="st-label" id="renk-label" data-i18n="f.renk"></span>
           <div class="st-color-row">
             <input id="renk" name="renk" type="color" value="#53fc18" aria-labelledby="renk-label" />
-            <input id="renkMetin" type="text" maxlength="7" spellcheck="false" data-i18n-aria="f.renkHex" placeholder="#53fc18" />
+            <input id="renkMetin" dir="ltr" type="text" maxlength="7" spellcheck="false" data-i18n-aria="f.renkHex" placeholder="#53fc18" />
           </div>
           <p class="st-warnline" id="renk-uyari" role="status" hidden></p>
         </div>
@@ -202,7 +202,7 @@
           <summary><span data-i18n="file.title"></span><small data-i18n="file.sub"></small></summary>
           <div class="st-group-body">
             <p class="st-hint" style="margin-bottom:12px" data-i18n="file.intro"></p>
-            <textarea id="cikti" readonly spellcheck="false" data-i18n-aria="file.aria"></textarea>
+            <textarea id="cikti" dir="ltr" readonly spellcheck="false" data-i18n-aria="file.aria"></textarea>
             <div class="st-actions">
               <button type="button" id="indir" class="st-btn" data-i18n="file.download"></button>
               <button type="button" id="kopyala" class="st-btn"><span data-i18n="file.copy"></span></button>
@@ -288,7 +288,7 @@
             </div>
             <div class="st-field st-wide">
               <label class="st-label" for="sohbetGizliKullanicilar" data-i18n="f.sohbetGizliKullanicilar"></label>
-              <input id="sohbetGizliKullanicilar" name="sohbetGizliKullanicilar" type="text" maxlength="300" spellcheck="false" autocapitalize="none" data-i18n-ph="ph.sohbetGizliKullanicilar" />
+              <input id="sohbetGizliKullanicilar" dir="ltr" name="sohbetGizliKullanicilar" type="text" maxlength="300" spellcheck="false" autocapitalize="none" data-i18n-ph="ph.sohbetGizliKullanicilar" />
               <p class="st-hint" data-i18n="h.sohbetGizliKullanicilar"></p>
             </div>
             <div class="st-field st-wide">
@@ -412,7 +412,7 @@
             </div>
             <div class="st-field">
               <label class="st-label" for="geriSayimSaat" data-i18n="f.geriSayimSaat"></label>
-              <input id="geriSayimSaat" name="geriSayimSaat" type="text" maxlength="5" inputmode="numeric" spellcheck="false" placeholder="21:30" />
+              <input id="geriSayimSaat" dir="ltr" name="geriSayimSaat" type="text" maxlength="5" inputmode="numeric" spellcheck="false" placeholder="21:30" />
               <p class="st-warnline" id="saat-uyari" role="status" hidden></p>
               <p class="st-hint" data-i18n="h.geriSayimSaat"></p>
             </div>
@@ -445,7 +445,7 @@
           <div class="st-group-body st-grid">
             <div class="st-field st-wide">
               <label class="st-label" for="ozelCss" data-i18n="f.ozelCss"></label>
-              <textarea id="ozelCss" name="ozelCss" rows="5" maxlength="2000" spellcheck="false" autocapitalize="none" placeholder=".ko-label { letter-spacing: 2px; }"></textarea>
+              <textarea id="ozelCss" dir="ltr" name="ozelCss" rows="5" maxlength="2000" spellcheck="false" autocapitalize="none" placeholder=".ko-label { letter-spacing: 2px; }"></textarea>
               <p class="st-warnline" id="css-uyari" role="status" hidden></p>
               <p class="st-hint" data-i18n="h.ozelCss"></p>
             </div>
@@ -457,7 +457,7 @@
           <div class="st-group-body st-grid">
             <div class="st-field st-wide">
               <label class="st-label" for="relayAdresi" data-i18n="f.relayAdresi"></label>
-              <input id="relayAdresi" name="relayAdresi" type="text" maxlength="200" spellcheck="false" autocapitalize="none" placeholder="http://127.0.0.1:8790" />
+              <input id="relayAdresi" dir="ltr" name="relayAdresi" type="text" maxlength="200" spellcheck="false" autocapitalize="none" placeholder="http://127.0.0.1:8790" />
               <p class="st-warnline" id="relay-uyari" role="status" hidden></p>
               <p class="st-hint" data-i18n="h.relayAdresi"></p>
             </div>
@@ -482,11 +482,11 @@
       <div class="st-grid">
         <div class="st-field">
           <label class="st-label" for="kickClientId">Client ID</label>
-          <input id="kickClientId" type="password" autocomplete="off" spellcheck="false" />
+          <input id="kickClientId" dir="ltr" type="password" autocomplete="off" spellcheck="false" />
         </div>
         <div class="st-field">
           <label class="st-label" for="kickClientSecret">Client Secret</label>
-          <input id="kickClientSecret" type="password" autocomplete="new-password" spellcheck="false" />
+          <input id="kickClientSecret" dir="ltr" type="password" autocomplete="new-password" spellcheck="false" />
         </div>
       </div>
       <div class="st-checks">
@@ -530,7 +530,7 @@
         <div class="st-fit" id="sigdir"><iframe id="onizleme" width="520" height="90" tabindex="-1"></iframe></div>
       </div>
       <div class="st-pv-meta">
-        <span class="st-chip" id="pv-boyut"></span>
+        <span class="st-chip" id="pv-boyut" dir="ltr"></span>
         <span class="st-chip" id="pv-veri"></span>
         <button type="button" class="st-btn st-btn--small" id="pv-canli" aria-pressed="false" data-i18n="pv.live"></button>
         <span class="st-grow"></span>
