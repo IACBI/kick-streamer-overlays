@@ -15,7 +15,6 @@ const FORCE_MIN_GAP_MS = 60 * 1000;      // forged requests must not make the re
 const KEY_FAIL_CACHE_MS = 30 * 1000;
 const KEY_TIMEOUT_MS = 5000;
 const WEBHOOK_PATH = '/kick/webhook';
-const DEVELOPER_URL = 'kick.com/settings/developer';
 
 /**
  * Kick's webhook public key, cached for an hour. Concurrent callers share one request; a failure is remembered for
@@ -87,6 +86,18 @@ function subscribersFrom(body) {
 }
 
 /**
+ * When the running stream started, from the public channel data (v1 or v2), or null while the channel is offline.
+ * Read the way kick-core's parseLive does: times without a zone are UTC.
+ * @param {any} channel
+ * @returns {number | null}
+ */
+function streamStart(channel) {
+  const ls = channel && channel.livestream;
+  if (!ls || ls.is_live === false) return null;
+  return parseTime(ls.start_time || ls.created_at || '');
+}
+
+/**
  * @typedef {{ id: string, timestamp: string, signature: string, type: string }} Delivery
  * @typedef {{ ok: true, text: string, source: string } | { ok: false, rate?: boolean, retryAfterSec?: number }} ChannelResult
  */
@@ -102,9 +113,7 @@ function createKickAdapter(o) {
   const normalize = o.normalizeEvent || normalizeEvent;
 
   return {
-    name: 'kick',
     webhookPath: WEBHOOK_PATH,
-    developerUrl: DEVELOPER_URL,
     api,
 
     /**
@@ -164,10 +173,12 @@ function createKickAdapter(o) {
     },
 
     subscribersFrom,
+    streamStart,
+    parseTime,
 
     /** Creates the missing event subscriptions for the channel (see subscribe.js for the error codes). */
     subscribe: (/** @type {string} */ slug) => ensureSubscriptions({ api, slug, apiBase: o.apiBase, fetchImpl: o.fetchImpl })
   };
 }
 
-module.exports = { createKickAdapter, kickKeySource, subscribersFrom, WEBHOOK_PATH };
+module.exports = { createKickAdapter, kickKeySource, subscribersFrom, streamStart, WEBHOOK_PATH };

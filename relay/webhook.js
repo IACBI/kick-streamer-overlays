@@ -89,8 +89,8 @@ const idOf = (v) => (v == null ? '' : String(v));
 
 // Maps a documented Kick event to the small shape the overlay understands.
 // Returns null for events the overlay does not show, and for a body whose shape does not match
-// the declared type (the type header is signed, but a buggy or hostile sender could still pair it
-// with the wrong payload).
+// the declared type (the signature covers the message id, the timestamp and the body, not the type
+// header, so a signed body can arrive with another type).
 function normalizeEvent(type, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
