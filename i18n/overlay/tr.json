@@ -1,6 +1,6 @@
 {
-  "hint.channel": "⚙ AYARLAR.js → kanal ayarla",
-  "hint.ticker": "⚙ AYARLAR.js → duyuruMetinleri ayarla",
+  "hint.channel": "⚙ AYARLAR.js → channel ayarla",
+  "hint.ticker": "⚙ AYARLAR.js → announcements ayarla",
   "note.auth": "Kick uygulama bilgisi hatalı",
   "note.rate": "Kick istek sınırı, son değer",
   "note.error": "Kick hatası, son değer",

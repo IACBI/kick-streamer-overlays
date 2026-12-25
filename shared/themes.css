@@ -517,7 +517,6 @@ html.ko-quiet .cd-fill { transition: none; }
   display: flex; align-items: baseline; gap: 7px; white-space: nowrap; text-shadow: var(--text-shadow);
 }
 .ko-label span { font-weight: 700; font-size: var(--size-lbl); color: var(--text); }
-.ko-label .ko-sep { font-weight: 400; color: var(--muted); }
 .ko-chip {
   display: inline-block; margin-inline-start: 8px; padding: 2px 8px; border-radius: 999px;
   font-size: 12px; font-weight: 800; color: var(--chip-text); background: var(--chip-fill, var(--chip-bg));
@@ -688,8 +687,9 @@ body.theme-retro .ko-alert-icon { border-radius: 0; }
   box-shadow: var(--shadow);
   animation: ko-rise-in var(--ko-dur-in) var(--ko-ease) backwards;
 }
+/* No uppercase: the page language decides how i is capitalised, which breaks Turkish words and the name Kicks. */
 .ko-list-title {
-  font-size: 13px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted);
+  font-size: 13px; font-weight: 700; letter-spacing: .4px; color: var(--muted);
   text-shadow: var(--text-shadow); margin-bottom: 2px;
 }
 .ko-item { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -750,7 +750,8 @@ body.theme-retro .ko-item-icon, body.theme-retro .ko-rank { border-radius: 0; }
 .ko-hint {
   position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
   padding: 0 16px; text-align: center; font-size: 13px; color: #fff;
-  background: rgba(0, 0, 0, .6); border-radius: inherit;
+  /* Nearly opaque: the hint lies over the bar's own label and numbers. */
+  background: rgba(0, 0, 0, .9); border-radius: inherit;
 }
 /* Debug overlay (?debug=1): small, monospace, kept above the rest of the page. */
 .ko-debug {

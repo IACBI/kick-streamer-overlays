@@ -386,6 +386,12 @@
     }, wait);
   }
 
+  // Bans and deletions also reach the messages still waiting for the font.
+  function dropHeld(match){
+    const keep = heldEvents.filter(ev => !match(ev));
+    heldEvents.splice(0, heldEvents.length, ...keep);
+  }
+
   // Messages of a banned user fade out before they are removed.
   function fadeRemove(el){
     if(!el || el.classList.contains('is-leaving') || el.classList.contains('is-fading')) return;
@@ -499,6 +505,7 @@
 
   function removeMessagesByUser(userId, username){
     const uname = String(username || '').toLowerCase();
+    dropHeld(ev => userId ? String(ev.senderId || '') === String(userId) : (!!uname && String(ev.username || '').toLowerCase() === uname));
     feed.querySelectorAll('.ko-msg:not(.is-leaving)').forEach(el => {
       const match = userId ? el.dataset.uid === String(userId) : (!!uname && el.dataset.uname === uname);
       if(!match) return;
@@ -510,6 +517,7 @@
   // A moderator deleted one message (the live feed only; webhooks do not report deletions).
   function removeMessage(id){
     if(!id) return;
+    dropHeld(ev => String(ev.id) === String(id));
     feed.querySelectorAll('.ko-msg:not(.is-leaving)').forEach(el => {
       if(el.dataset.id !== String(id)) return;
       seen.delete(el.dataset.id);

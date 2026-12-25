@@ -102,7 +102,7 @@
 
   var HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
   // https anywhere, or plain http only for loopback (local mock servers and tests).
-  var CLOCK_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+  var CLOCK_RE = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/;
   var URL_RE = /^(https:\/\/\S+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/i;
 
   function asStr(v, d, max) {
@@ -141,7 +141,8 @@
     if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
     return d;
   }
-  // "HH:MM" 24h, zero-padded; anything else falls back (an empty default means "not set").
+  // "HH:MM" 24h, zero-padded; "20.30", as Turkish and German write it, becomes "20:30". Anything else falls back
+  // (an empty default means "not set").
   function asClock(v, d) {
     var m = typeof v === 'string' ? CLOCK_RE.exec(v.trim()) : null;
     return m ? (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2] : d;
@@ -252,6 +253,18 @@
 
   // Settings saved in the studio (or AYARLAR.js edited by hand) reach a page the relay serves within a few seconds:
   // it asks for the file's revision and reloads when it changes. One watcher per page; a hidden page does not ask.
+  // The flag set right before that reload tells the page it was not refreshed by hand (autoReloaded). It is taken
+  // away as soon as the page loads, so it holds for one reload only.
+  var AUTO_RELOAD_KEY = 'ko:autoReload';
+  var autoReload = (function () {
+    try {
+      var on = global.sessionStorage.getItem(AUTO_RELOAD_KEY) === '1';
+      if (on) global.sessionStorage.removeItem(AUTO_RELOAD_KEY);
+      return on;
+    } catch (e) { return false; }   // no storage: every load counts as a refresh by hand
+  })();
+  function autoReloaded() { return autoReload; }
+
   var SETTINGS_POLL_MS = 3000;
   var watching = false;
   function watchSettings(base) {
@@ -265,7 +278,10 @@
         busy = false;
         if (!r.ok || !r.data || typeof r.data.rev !== 'number') return;
         if (rev === null) rev = r.data.rev;
-        else if (r.data.rev !== rev) global.location.reload();
+        else if (r.data.rev !== rev) {
+          try { global.sessionStorage.setItem(AUTO_RELOAD_KEY, '1'); } catch (e) { /* storage blocked */ }
+          global.location.reload();
+        }
       });
     }
     // The first answer is what this page loaded with, so it is asked for at once: a save a moment later still counts.
@@ -349,9 +365,15 @@
     });
   }
 
-  /** A label in the settings language; "both" shows Turkish / English. vars fill {name} slots, {n} also picks the plural. */
+  /**
+   * A label in the settings language; "both" shows Turkish / English, or one of them when they read the same.
+   * vars fill {name} slots, {n} also picks the plural.
+   */
   function t(s, key, vars) {
-    if (s.dil === 'both') return message('tr', key, vars) + ' / ' + message('en', key, vars);
+    if (s.dil === 'both') {
+      var tr = message('tr', key, vars), en = message('en', key, vars);
+      return tr === en ? tr : tr + ' / ' + en;
+    }
     return message(LOCALES[s.dil] ? s.dil : 'en', key, vars);
   }
 
@@ -364,6 +386,9 @@
     root.lang = s.dil === 'both' || !LOCALES[s.dil] ? 'en' : s.dil;
     root.dir = RTL[s.dil] ? 'rtl' : 'ltr';
   }
+
+  /** A sign and a number, such as +3 or ×7. A right-to-left page would show 3+, so a mark there keeps the order. */
+  function ltr(s, text) { return RTL[s.dil] ? '\u200E' + text : text; }
 
   /** The BCP 47 tag for speech and dates; "both" speaks Turkish, the first half of its labels. */
   function speechLang(s) {
@@ -619,16 +644,17 @@
       total = Number(total) || 0;
       // Auto-step (hedefArtis): a reached goal moves up by the step. Reaching it live is still celebrated once.
       var stepped = stepGoal(baseGoal, s.hedefArtis, total);
-      if (stepped !== goal) {
+      var moved = stepped !== goal;
+      if (moved) {
         var celebrate = last !== null && stepped > goal && !!s.hedefKutlama && !!els.bar;
         goal = stepped;
-        lastPct = 0;
         if (els.goal) setText(els.goal, fmt(goal));
         if (celebrate) once(els.bar, 'ko-goal-pulse', 1100, slots.pulse);
       }
       var p = pct(total, goal);
       var increased = last !== null && total > last;
-      var crossed = !!els.bar && !!s.hedefKutlama && last !== null &&
+      // A goal that moved in this call has its own pulse, and its percentages do not compare with the old ones.
+      var crossed = !!els.bar && !!s.hedefKutlama && increased && !moved &&
         [25, 50, 75].some(function (m) { return lastPct < m && p >= m; });
       var wantGoal = !!els.bar && !!s.hedefKutlama && goal > 0 && total >= goal;
       // The first value is a page load, not an event, so it gets the goal state without the pulse.
@@ -664,35 +690,45 @@
       if (increased && els.fill && !instant) once(els.fill, 'ko-shine', 1500, slots.shine);
       if (els.pct) {
         els.pct.hidden = !s.yuzdeGoster;
-        if (s.yuzdeGoster) setText(els.pct, Math.round(p) + '%');
+        // 100% only when the goal is reached: 995 of 1000 rounds to 99, not 100.
+        if (s.yuzdeGoster) setText(els.pct, (total < goal ? Math.min(99, Math.round(p)) : Math.round(p)) + '%');
       }
       if (els.delta) {
         var d = Number(delta) || 0, showDelta = !!s.oturumFarkiGoster && d !== 0;
         els.delta.hidden = !showDelta;
         if (showDelta) {
-          setText(els.delta, (d > 0 ? '+' : '-') + fmt(Math.abs(d)));
+          setText(els.delta, ltr(s, (d > 0 ? '+' : '-') + fmt(Math.abs(d))));
           els.delta.classList.toggle('is-neg', d < 0);
         }
       }
       last = total;
       lastPct = p;
     }
+    // A stand-in shown until the first real value (0, or the fallback count from the settings). It leaves `last`
+    // empty, so that first value counts as a page load and not as a live gain.
+    function placeholder(total) {
+      set(total);
+      last = null;
+    }
     function destroy() {
       if (cancel) cancel();
       [slots.milestone, slots.pulse, slots.shine].forEach(function (sl) { if (sl.t) clearTimeout(sl.t); sl.t = null; });
       cancel = null;
     }
-    return { set: set, destroy: destroy };
+    return { set: set, placeholder: placeholder, destroy: destroy };
   }
 
   // Runs fn on a timer without overlapping runs. fn resolves { ok, retryAfterMs? }.
-  // Failures back off exponentially; hidden pages pause and resume with an immediate run.
+  // Failures back off exponentially. Hidden pages pause; showing one runs it at once, unless the last run was a moment
+  // ago or Kick asked for a pause: a scene switch must not turn into extra requests.
+  var RESUME_GAP_MS = 10000;
   function poller(fn, o) {
     o = o || {};
     var interval = Number(o.intervalMs) > 0 ? Number(o.intervalMs) : 30000;
     var jitter = o.jitter === undefined ? 0.1 : Math.max(0, Number(o.jitter) || 0);
     var maxBackoff = Number(o.maxBackoffMs) > 0 ? Number(o.maxBackoffMs) : 300000;
     var timer = null, active = false, inflight = null, failures = 0, nextAt = 0, listening = false;
+    var showFrom = 0, onlineFrom = 0;   // earliest runs after the page is shown and after the network is back
 
     function hidden() { var d = global.document; return !!(d && d.hidden); }
     function spread(ms) { return jitter ? ms * (1 + (Math.random() * 2 - 1) * jitter) : ms; }
@@ -718,29 +754,42 @@
         try { r = await Promise.resolve().then(fn); } catch (e) { r = null; }
         inflight = null;
         if (!active) return;
-        var delay;
+        var delay, end = Date.now();
         if (r && r.ok) {
           failures = 0;
           delay = spread(interval);
+          showFrom = onlineFrom = end + Math.min(RESUME_GAP_MS, interval / 2);
         } else {
           failures += 1;
           delay = Math.min(maxBackoff, spread(interval * Math.pow(2, failures)));
-          var ra = r ? Number(r.retryAfterMs) : 0;
+          var ra = (r && Number(r.retryAfterMs)) || 0;
           if (ra > delay) delay = ra;
+          showFrom = end + delay;
+          // Our own back-off was a guess about a dead network; a pause Kick asked for still holds.
+          onlineFrom = end + Math.max(ra, Math.min(RESUME_GAP_MS, interval / 2));
         }
         arm(delay);
       })();
       return inflight;
     }
-    function onVisible() { if (active && !hidden()) run(); }
+    function resume(from) {
+      if (!active || inflight || hidden()) return;
+      var wait = from - Date.now();
+      if (wait > 0) arm(wait);
+      else run();
+    }
+    function onVisible() { resume(showFrom); }
+    function onOnline() { showFrom = Math.min(showFrom, onlineFrom); resume(showFrom); }
 
     return {
       start: function () {
         if (active) return;
         active = true;
         failures = 0;
+        showFrom = onlineFrom = 0;
         var d = global.document;
         if (d && typeof d.addEventListener === 'function') { d.addEventListener('visibilitychange', onVisible); listening = true; }
+        if (typeof global.addEventListener === 'function') global.addEventListener('online', onOnline);
         run();
       },
       stop: function () {
@@ -748,6 +797,7 @@
         clear();
         var d = global.document;
         if (listening && d && typeof d.removeEventListener === 'function') d.removeEventListener('visibilitychange', onVisible);
+        if (typeof global.removeEventListener === 'function') global.removeEventListener('online', onOnline);
         listening = false;
       },
       now: function () { return run(); },
@@ -870,6 +920,7 @@
   // ---- Kick REST (public, no token) ----------------------------------------
 
   var RELAY_RETRY_MS = 5 * 60 * 1000;
+  var RELAY_FRESH_MS = 60 * 1000;
   var LOOPBACK_NAME = /^(?:127\.0\.0\.1|localhost|\[::1\])$/i;
   var relayMemo = {};
 
@@ -904,23 +955,22 @@
     return relayBlockReason() === 'hosted' ? t(s, 'note.hosted') : t(s, 'note.localFile');
   }
 
-  // Asks the local relay what it can do. Memoized per page; a failed probe is retried at most every 5 minutes.
+  // Asks the local relay what it can do. Memoized per page: a good answer for a minute, so credentials saved later are
+  // noticed, and a failed probe for 5 minutes. Once there was a good answer, a failed probe keeps it: one slow
+  // answer must not switch a subscriber bar to the manual count.
   function relayInfo(s) {
     var base = s && s.relayAdresi;
     if (!base || relayBlocked()) return Promise.resolve(null);
-    var m = relayMemo[base];
-    if (m) {
-      if (m.promise) return m.promise;
-      if (Date.now() - m.failedAt < RELAY_RETRY_MS) return Promise.resolve(null);
-    }
-    m = relayMemo[base] = { promise: null, failedAt: 0 };
-    var p = getJson(relayUrl(base + '/health'), { timeoutMs: 1500 }).then(function (r) {
-      var info = r.ok && r.data.ok !== false ? r.data : null;
-      if (!info) { m.promise = null; m.failedAt = Date.now(); }
-      return info;
+    var m = relayMemo[base] || (relayMemo[base] = { promise: null, info: null, until: 0 });
+    if (m.promise) return m.promise;
+    if (Date.now() < m.until) return Promise.resolve(m.info);
+    m.promise = getJson(relayUrl(base + '/health'), { timeoutMs: 1500 }).then(function (r) {
+      if (r.ok && r.data.ok !== false) m.info = r.data;
+      m.promise = null;
+      m.until = Date.now() + (m.info ? RELAY_FRESH_MS : RELAY_RETRY_MS);
+      return m.info;
     });
-    m.promise = p;
-    return p;
+    return m.promise;
   }
 
   function limited(status) { return status === 403 || status === 429; }
@@ -1000,7 +1050,7 @@
   // The session delta counts from a baseline kept in localStorage for 12 hours, so an OBS
   // scene switch or page reload does not reset "+N".
   function createSubscriberSource(s) {
-    var base = null, total = null, mode = hasCredentials(s) ? 'token' : 'manual';
+    var base = null, baseManual = false, live = false, total = null, mode = hasCredentials(s) ? 'token' : 'manual';
     var api = { mode: mode };
     var key = 'ko:subBase:' + s.kanal;
 
@@ -1024,12 +1074,19 @@
     function state(status, t, extra) {
       if (t !== null && t !== undefined) {
         total = t;
-        if (base === null) base = mode === 'manual' ? t : startBase(t);
+        // The manual count is only a stand-in, so the first figure from Kick starts the baseline again: OBS often
+        // starts before the relay, and the whole total would show as gained in this stream.
+        if (status === 'manual') { base = t; baseManual = true; live = false; }
+        else if (status === 'ok') {
+          if (base === null || baseManual) { base = startBase(t); baseManual = false; }
+          live = true;
+        }
       }
       var out = {
         mode: mode,
         status: status,
         total: total,
+        live: live,
         delta: total !== null && base !== null ? total - base : 0
       };
       return extra ? Object.assign(out, extra) : out;
@@ -1255,7 +1312,7 @@
   function sampleStats(nowMs) {
     var now = nowMs || Date.now();
     return parseStats({
-      totals: { follows: 18, subs: 6, gifted: 15, kicks: 2650 },
+      totals: { follows: 18, subs: 6, gifted: 21, kicks: 2890 },
       recent: [
         { kind: 'kicks', name: 'Luna', amount: 500, at: now - 20000 },
         { kind: 'gift', name: 'Alex', count: 5, at: now - 80000 },
@@ -1268,17 +1325,25 @@
         { kind: 'follow', name: 'Ivy', at: now - 500000 },
         { kind: 'follow', name: 'Theo', at: now - 560000 }
       ],
-      topGifters: [{ name: 'Alex', count: 10 }, { name: 'Mia', count: 3 }, { name: 'Kenji', count: 1 }, { name: 'Sora', count: 1 }, { name: 'Ivy', count: 1 }],
-      topKicks: [{ name: 'Luna', amount: 1500 }, { name: 'Noah', amount: 600 }, { name: 'Rin', amount: 300 }, { name: 'Theo', amount: 150 }, { name: 'Mia', amount: 100 }],
+      topGifters: [{ name: 'Alex', count: 10 }, { name: 'Mia', count: 3 }, { name: 'Kenji', count: 1 }, { name: 'Sora', count: 1 }, { name: 'Ivy', count: 1 },
+        { name: 'Zoe', count: 1 }, { name: 'Leo', count: 1 }, { name: 'Nora', count: 1 }, { name: 'Max', count: 1 }, { name: 'Ada', count: 1 }],
+      topKicks: [{ name: 'Luna', amount: 1500 }, { name: 'Noah', amount: 600 }, { name: 'Rin', amount: 300 }, { name: 'Theo', amount: 150 }, { name: 'Mia', amount: 100 },
+        { name: 'Zoe', amount: 80 }, { name: 'Leo', amount: 60 }, { name: 'Nora', amount: 50 }, { name: 'Max', amount: 30 }, { name: 'Ada', amount: 20 }],
       subTimes: [{ at: now - 80000, n: 5 }, { at: now - 140000, n: 1 }]
     });
   }
 
+  // Lower case for comparing only. Turkish has two i's (I/ı and İ/i) that toLowerCase does not pair up: KIZ gives
+  // "kiz", not "kız", and İ gives an i with a combining dot. Both sides are folded to a plain i.
+  function fold(v) {
+    return String(v || '').toLowerCase().replace(/\u0131/g, 'i').replace(/\u0307/g, '');
+  }
+
   // Rewards the streamer hid from the alerts (uyariOdulGizle: titles separated by |), compared without case.
   function rewardHidden(s, title) {
-    var t = String(title || '').trim().toLowerCase();
+    var t = fold(title).trim();
     if (!t) return false;
-    return String(s.uyariOdulGizle || '').split('|').some(function (x) { return x.trim().toLowerCase() === t; });
+    return String(s.uyariOdulGizle || '').split('|').some(function (x) { return fold(x).trim() === t; });
   }
 
   // What text-to-speech reads for a Kicks or reward alert, or '' for nothing. Links are dropped and the message is
@@ -1293,9 +1358,9 @@
     var msg = clean(ev.message);
     var name = clean(ev.username).slice(0, 40);
     if (!msg) return '';
-    var hay = (name + ' ' + msg).toLowerCase();
+    var hay = fold(name + ' ' + msg);
     var blocked = String(s.uyariTtsYasak || '').split(',').some(function (w) {
-      w = w.trim().toLowerCase();
+      w = fold(w).trim();
       return w !== '' && hay.indexOf(w) !== -1;
     });
     if (blocked) return '';
@@ -1388,12 +1453,37 @@
   // Event names the relay streams (relay/server.js). Each page acts on the kinds it shows and ignores the rest.
   var RELAY_EVENTS = ['chat', 'ban', 'delete', 'follow', 'sub', 'gift', 'kicks', 'reward', 'live', 'meta', 'control', 'overlay', 'stats'];
 
+  // Relay times are read on this computer's clock: frames with times also carry the relay's `now`, and the difference
+  // is what to add to them. 0 for a frame from an older relay. Matters when the relay runs on another machine.
+  function clockOffset(ev) {
+    var now = ev && ev.now;
+    return typeof now === 'number' && isFinite(now) && now > 0 ? Date.now() - now : 0;
+  }
+
+  // Chromium opens at most six connections per host name and a stream holds one for good, so a seventh overlay on
+  // 127.0.0.1 would hang, along with every other request to the relay. Each page therefore opens its stream on a name
+  // of its own, such as chat.localhost, which browsers resolve to this computer. Returns '' for an address that is not
+  // plain http on this computer.
+  function streamAlias(url) {
+    var path = global.location && global.location.pathname;
+    if (typeof path !== 'string') return '';
+    var name = path.split('/').pop().replace(/\.html?$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '');
+    var out = url.replace(/^http:\/\/(?:127\.0\.0\.1|localhost)(?=[:/]|$)/i, 'http://' + (name || 'overlay') + '.localhost');
+    return out === url ? '' : out;
+  }
+
+  var ALIAS_FALLBACK_MS = 100;    // the plain address is tried at once, so a relay that refuses the alias costs no time
+  var RELAY_WAIT_MS = 3000;       // while the relay is not running: about the browser's own retry pace
+
   // Server-Sent Events: the relay sends chat, ban, alert and stream frames (RELAY_EVENTS) already in the overlay's shape.
   // h = { onMessage(event), onStatus(status) }. Status: 'connecting', 'open', 'reconnecting', or 'blocked' (see relayBlocked; nothing is tried).
   // A browser retries a dropped stream by itself, but gives up for good after some failures
   // (readyState CLOSED); then we reopen it ourselves with backoff: 1 s, 2 s, ... up to 30 s.
+  // Until a stream has opened once, the alias and the plain address take turns: an older relay refuses the alias, and
+  // some setups may not resolve it. The one that works is kept.
   function connectRelay(url, h) {
     var es = null, timer = null, stopped = false, attempt = 0;
+    var alias = streamAlias(url), address = alias || url, settled = !alias;
     function status(st) { if (h.onStatus) h.onStatus(st); }
     function attach(src) {
       function forward(name) {
@@ -1403,24 +1493,36 @@
         });
       }
       RELAY_EVENTS.forEach(forward);
-      src.onopen = function () { attempt = 0; status('open'); };
+      src.onopen = function () { attempt = 0; settled = true; status('open'); };
       src.onerror = function () {
         status('reconnecting');
+        if (!settled && !stopped) {
+          var refused = src.readyState === ES_CLOSED;
+          src.close();
+          address = address === alias ? url : alias;
+          if (address === url) reopenIn(ALIAS_FALLBACK_MS);
+          else if (refused) retry();
+          else reopenIn(RELAY_WAIT_MS);
+          return;
+        }
         if (src.readyState === ES_CLOSED && !stopped) {
           src.close();
           retry();
         }
       };
     }
+    function reopenIn(ms) {
+      if (timer === null) timer = setTimeout(function () { timer = null; reopen(); }, ms);
+    }
     function retry() {
       if (timer !== null) return;
       var delay = Math.min(30000, 1000 * Math.pow(2, attempt)) * (1 + (Math.random() * 2 - 1) * 0.2);
       attempt += 1;
-      timer = setTimeout(function () { timer = null; reopen(); }, Math.min(30000, Math.round(delay)));
+      reopenIn(Math.min(30000, Math.round(delay)));
     }
     function reopen() {
       if (stopped) return;
-      try { es = new global.EventSource(relayUrl(url)); } catch (e) { retry(); return; }
+      try { es = new global.EventSource(relayUrl(address)); } catch (e) { retry(); return; }
       attach(es);
     }
     if (relayBlocked()) {
@@ -1428,7 +1530,7 @@
       return function stop() {};
     }
     status('connecting');
-    es = new global.EventSource(relayUrl(url));
+    es = new global.EventSource(relayUrl(address));
     attach(es);
     return function stop() {
       stopped = true;
@@ -1453,6 +1555,7 @@
     urlOverrides: urlOverrides,
     relayServed: relayServed,
     relayRemote: relayRemote,
+    autoReloaded: autoReloaded,
     isPreview: isPreview,
     isDebug: isDebug,
     sample: SAMPLE,
@@ -1460,6 +1563,7 @@
     t: t,
     useLang: useLang,
     speechLang: speechLang,
+    ltr: ltr,
     fmt: fmt,
     pct: pct,
     applyLook: applyLook,
@@ -1487,6 +1591,7 @@
     official: { token: appToken, channel: officialChannel, clearToken: clearToken },
     createSubscriberSource: createSubscriberSource,
     connectRelay: connectRelay,
+    clockOffset: clockOffset,
     alertTones: ALERT_TONES,
     createAlertMedia: createAlertMedia,
     rewardHidden: rewardHidden,

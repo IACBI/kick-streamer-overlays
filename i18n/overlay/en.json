@@ -1,6 +1,6 @@
 {
-  "hint.channel": "⚙ Set kanal in AYARLAR.js",
-  "hint.ticker": "⚙ Set duyuruMetinleri in AYARLAR.js",
+  "hint.channel": "⚙ Set channel in AYARLAR.js",
+  "hint.ticker": "⚙ Set announcements in AYARLAR.js",
   "note.auth": "Kick app credentials rejected",
   "note.rate": "Kick rate limit, showing last value",
   "note.error": "Kick error, showing last value",

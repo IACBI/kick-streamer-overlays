@@ -214,10 +214,13 @@
   }
 
   // New lines from the OBS dock (dock.html) through the relay; an empty list goes back to duyuruMetinleri.
+  // The relay sends the current state on every connect, so the lines already shown keep rotating.
   function replaceLines(next){
+    next = next.length ? next : K.splitLines(S.duyuruMetinleri);
+    if (JSON.stringify(next) === JSON.stringify(lines)) return;
     if (timer !== null) { clearTimeout(timer); timer = null; }
     if (swapTimer !== null) { clearTimeout(swapTimer); swapTimer = null; }
-    lines = next.length ? next : K.splitLines(S.duyuruMetinleri);
+    lines = next;
     idx = 0; pageIdx = 0;
     if (hint) { hint.remove(); hint = null; }
     if (lines.length === 0) {
@@ -230,7 +233,7 @@
   }
 
   let stopRelay = null;
-  if (PREVIEW) lines = SAMPLES;
+  if (PREVIEW && lines.length === 0) lines = SAMPLES;
   if (lines.length === 0) showHint();
   else cycle();
   // Only once the relay has run here (it writes the key), so a pack without the relay makes no requests.

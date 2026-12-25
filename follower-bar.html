@@ -76,7 +76,7 @@
       bar.set(n);
       K.note(elNote, S, '');
     } else {
-      if (lastGood === null) bar.set(S.takipciYedek);
+      if (lastGood === null) bar.placeholder(S.takipciYedek);
       K.note(elNote, S, lastGood === null ? T.unreachable : r.status === 429 ? T.rate : T.error);
     }
     K.debug({
@@ -97,7 +97,7 @@
   // Preview (?onizleme=1): sample value only. No request and no timer.
   if (PREVIEW) { bar.set(K.sample.followers); K.debug({ mode: 'preview' }); return; }
 
-  if (!S.kanal) { bar.set(S.takipciYedek); showHint(); K.debug({ mode: 'no channel' }); return; }
+  if (!S.kanal) { bar.placeholder(S.takipciYedek); showHint(); K.debug({ mode: 'no channel' }); return; }
 
   poller = K.poller(poll, { intervalMs: S.yenilemeSn * 1000 });
   poller.start();

@@ -97,7 +97,7 @@
     K.debug({ mode: 'no channel' });
     return;
   }
-  show(0);
+  bar.placeholder(0);   // until the relay's first stats frame
   stopRelay = K.connectRelay(S.relayAdresi + '/events', {
     onMessage: (ev) => { if (ev.kind === 'stats') show(K.parseStats(ev).totals.kicks); },
     onStatus: onStatus

@@ -78,7 +78,7 @@
   function sampleStats(nowMs) {
     var now = nowMs || Date.now();
     return parseStats({
-      totals: { follows: 18, subs: 6, gifted: 15, kicks: 2650 },
+      totals: { follows: 18, subs: 6, gifted: 21, kicks: 2890 },
       recent: [
         { kind: 'kicks', name: 'Luna', amount: 500, at: now - 20000 },
         { kind: 'gift', name: 'Alex', count: 5, at: now - 80000 },
@@ -91,17 +91,25 @@
         { kind: 'follow', name: 'Ivy', at: now - 500000 },
         { kind: 'follow', name: 'Theo', at: now - 560000 }
       ],
-      topGifters: [{ name: 'Alex', count: 10 }, { name: 'Mia', count: 3 }, { name: 'Kenji', count: 1 }, { name: 'Sora', count: 1 }, { name: 'Ivy', count: 1 }],
-      topKicks: [{ name: 'Luna', amount: 1500 }, { name: 'Noah', amount: 600 }, { name: 'Rin', amount: 300 }, { name: 'Theo', amount: 150 }, { name: 'Mia', amount: 100 }],
+      topGifters: [{ name: 'Alex', count: 10 }, { name: 'Mia', count: 3 }, { name: 'Kenji', count: 1 }, { name: 'Sora', count: 1 }, { name: 'Ivy', count: 1 },
+        { name: 'Zoe', count: 1 }, { name: 'Leo', count: 1 }, { name: 'Nora', count: 1 }, { name: 'Max', count: 1 }, { name: 'Ada', count: 1 }],
+      topKicks: [{ name: 'Luna', amount: 1500 }, { name: 'Noah', amount: 600 }, { name: 'Rin', amount: 300 }, { name: 'Theo', amount: 150 }, { name: 'Mia', amount: 100 },
+        { name: 'Zoe', amount: 80 }, { name: 'Leo', amount: 60 }, { name: 'Nora', amount: 50 }, { name: 'Max', amount: 30 }, { name: 'Ada', amount: 20 }],
       subTimes: [{ at: now - 80000, n: 5 }, { at: now - 140000, n: 1 }]
     });
   }
 
+  // Lower case for comparing only. Turkish has two i's (I/ı and İ/i) that toLowerCase does not pair up: KIZ gives
+  // "kiz", not "kız", and İ gives an i with a combining dot. Both sides are folded to a plain i.
+  function fold(v) {
+    return String(v || '').toLowerCase().replace(/\u0131/g, 'i').replace(/\u0307/g, '');
+  }
+
   // Rewards the streamer hid from the alerts (uyariOdulGizle: titles separated by |), compared without case.
   function rewardHidden(s, title) {
-    var t = String(title || '').trim().toLowerCase();
+    var t = fold(title).trim();
     if (!t) return false;
-    return String(s.uyariOdulGizle || '').split('|').some(function (x) { return x.trim().toLowerCase() === t; });
+    return String(s.uyariOdulGizle || '').split('|').some(function (x) { return fold(x).trim() === t; });
   }
 
   // What text-to-speech reads for a Kicks or reward alert, or '' for nothing. Links are dropped and the message is
@@ -116,9 +124,9 @@
     var msg = clean(ev.message);
     var name = clean(ev.username).slice(0, 40);
     if (!msg) return '';
-    var hay = (name + ' ' + msg).toLowerCase();
+    var hay = fold(name + ' ' + msg);
     var blocked = String(s.uyariTtsYasak || '').split(',').some(function (w) {
-      w = w.trim().toLowerCase();
+      w = fold(w).trim();
       return w !== '' && hay.indexOf(w) !== -1;
     });
     if (blocked) return '';

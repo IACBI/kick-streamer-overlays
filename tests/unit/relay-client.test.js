@@ -147,6 +147,29 @@ async function testRelayInfoAndChannel() {
     eq(net.calls.length, 2, 'success is memoized');
   });
 
+  await check('relayInfo: a good answer expires after a minute, so a feature that appears later is noticed', async () => {
+    const clock = fakeClock();
+    let answer = () => HEALTH({ subscribers: false });
+    const net = fakeNet(() => answer());
+    const { K } = loadCore(Object.assign({ fetch: net.fetch }, clock.opts()));
+    await K.relayInfo(S());
+    answer = () => HEALTH({ subscribers: true });
+    await clock.advance(59 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, false, 'still the first answer');
+    await clock.advance(2 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, true, 'new answer');
+    eq(net.calls.length, 2, 'requests');
+    // A failed probe keeps the last good answer and waits for the next expiry before it asks again.
+    answer = () => { throw new TypeError('slow'); };
+    await clock.advance(61 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, true, 'kept after a failed probe');
+    eq((await K.relayInfo(S())).features.subscribers, true, 'kept');
+    eq(net.calls.length, 3, 'one probe per expiry');
+    answer = () => HEALTH({ subscribers: false });
+    await clock.advance(61 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, false, 'asked again at the next expiry');
+  });
+
   await check('relayInfo: a non-200 or a body that is not JSON gives null', async () => {
     const K1 = loadCore({ fetch: fakeNet(() => ({ status: 500, body: {} })).fetch }).K;
     eq(await K1.relayInfo(S()), null, '500');
@@ -379,6 +402,29 @@ async function testSubscriberRelayAndBaseline() {
     eq(src.mode, 'relay', 'src.mode');
   });
 
+  await check('a relay that starts after OBS: the baseline is taken from its first figure, not from the manual count', async () => {
+    const clock = fakeClock();
+    let up = false, n = 0;
+    const net = officialFake({
+      relay: (c) => {
+        if (!up) throw new TypeError('refused');
+        if (c.url.endsWith('/health')) return GOOD()();
+        n += 1;
+        return n === 1 ? { status: 502, body: {} } : SUBS_OK(n === 2 ? 150 : 153);
+      }
+    });
+    const storage = fakeStorage();
+    const { K } = loadCore(Object.assign({ fetch: net.fetch, localStorage: storage, ayarlar: { kanal: 'example-channel' }, yerel: {} }, clock.opts()));
+    const src = K.createSubscriberSource(K.readSettings());
+    eqFields(await src.poll(), { mode: 'manual', total: 0, live: false }, 'relay down ');
+    up = true;
+    await clock.advance(5 * 60 * 1000 + 1);
+    eqFields(await src.poll(), { mode: 'relay', status: 'error', total: 0, live: false }, 'first answer fails ');
+    eqFields(await src.poll(), { status: 'ok', total: 150, delta: 0, live: true }, 'first figure ');
+    eq(JSON.parse(storage.data['ko:subBase:example-channel']).base, 150, 'stored baseline');
+    eqFields(await src.poll(), { total: 153, delta: 3 }, 'next figure ');
+  });
+
   await check('no kanal: no-channel in relay-less token mode and no request at all', async () => {
     const net = officialFake({ relay: () => GOOD()() });
     const { src } = subscriberSetup(net, { ayarlar: {} });
@@ -477,12 +523,12 @@ async function testSubscriberRelayAndBaseline() {
 async function testConnectRelayReconnect() {
   section('connectRelay(): reconnect with backoff');
 
-  function setup(random) {
+  function setup(random, location, url) {
     const sources = [], statuses = [], messages = [];
     const clock = fakeClock();
-    const { K, ctx } = loadCore(Object.assign({ EventSource: fakeEventSource(sources) }, clock.opts()));
+    const { K, ctx } = loadCore(Object.assign({ EventSource: fakeEventSource(sources), location }, clock.opts()));
     setRandom(ctx, random === undefined ? 0.5 : random);
-    const stop = K.connectRelay(RELAY + '/events', { onMessage: (m) => messages.push(m), onStatus: (st) => statuses.push(st) });
+    const stop = K.connectRelay(url || RELAY + '/events', { onMessage: (m) => messages.push(m), onStatus: (st) => statuses.push(st) });
     return { sources, statuses, messages, clock, stop };
   }
   const dropClosed = (src) => { src.readyState = 2; src.onerror(); };
@@ -546,6 +592,52 @@ async function testConnectRelayReconnect() {
     eq(sources[0].closed, false, 'not closed');
     eq(statuses, ['connecting', 'reconnecting'], 'statuses');
     stop();
+  });
+
+  const PAGE = (pathname) => ({ protocol: 'file:', hostname: '', pathname, search: '' });
+
+  await check('each page opens its stream on its own <page>.localhost name; other addresses stay as they are', () => {
+    const urlFor = (pathname, url) => { const p = setup(0.5, PAGE(pathname), url); p.stop(); return p.sources[0].url; };
+    eq(urlFor('/C:/pack/kicks-bar.html'), 'http://kicks-bar.localhost:8790/events', 'page name');
+    eq(urlFor('/x/Chat%20(copy).html', 'http://localhost:9000/events'), 'http://chat-20-copy.localhost:9000/events', 'only a-z, 0-9 and -');
+    eq(urlFor('/', 'http://127.0.0.1/events'), 'http://overlay.localhost/events', 'no file name, no port');
+    for (const url of ['https://127.0.0.1:8790/events', 'http://[::1]:8790/events', 'https://relay.example/events', 'http://localhost.example/events'])
+      eq(urlFor('/chat.html', url), url, 'unchanged');
+  });
+
+  await check('a stream that never opened falls back to the plain address at once and stays with what worked', async () => {
+    const { sources, clock, stop } = setup(0.5, PAGE('/chat.html'));
+    dropClosed(sources[0]);   // an older relay answers 403
+    ok(sources[0].closed, 'alias closed');
+    await clock.advance(100);
+    eq(sources[1].url, RELAY + '/events', 'plain address after 100 ms');
+    sources[1].onopen();
+    dropClosed(sources[1]);
+    await clock.advance(1000);
+    eq(sources[2].url, RELAY + '/events', 'still the plain address');
+    eq(sources.length, 3, 'streams');
+    stop();
+  });
+
+  await check('while the relay is down the two addresses take turns; a working alias is kept afterwards', async () => {
+    const { sources, clock, stop } = setup(0.5, PAGE('/chat.html'));
+    const fail = (src) => { src.readyState = 0; src.onerror(); };   // connection refused: the browser would retry
+    fail(sources[0]);
+    await clock.advance(100);
+    fail(sources[1]);
+    ok(sources[1].closed, 'the browser does not keep retrying the plain address');
+    await clock.advance(3000);
+    eq(sources[2].url, 'http://chat.localhost:8790/events', 'alias again after 3 s');
+    sources[2].onopen();
+    fail(sources[2]);
+    eq(sources[2].closed, false, 'once it worked, the browser retries by itself');
+    dropClosed(sources[2]);
+    await clock.advance(1000);
+    eq(sources[3].url, 'http://chat.localhost:8790/events', 'same address');
+    stop();
+    dropClosed(sources[3]);
+    await clock.advance(60000);
+    eq(sources.length, 4, 'nothing after stop()');
   });
 
   await check('OBS "Local file" pages (http://absolute) skip the relay: no stream, no probe, a blocked status', async () => {

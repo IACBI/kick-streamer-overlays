@@ -27,6 +27,8 @@
   .ko-bar { width: 100%; transition: opacity var(--ko-dur-out, .35s) ease; }
   /* No train: the bar steps out of the scene instead of showing an empty bar. */
   .ko-bar.is-idle { opacity: 0; }
+  /* Invisible: the fill's loops (aurora, holo, ember) pause; the script adds this once the exit has finished. */
+  .ko-bar.is-asleep .ko-fill::before, .ko-bar.is-asleep .ko-fill::after { animation-play-state: paused; }
   .ko-goal { font-variant-numeric: tabular-nums; }
   /* The fill drains in small linear steps, one per tick, so it never jumps and always shows the time left. */
   #fill { transition: transform 250ms linear; }
@@ -35,7 +37,7 @@
 </style>
 </head>
 <body>
-<div class="ko-bar is-idle" id="bar">
+<div class="ko-bar is-idle is-asleep" id="bar">
   <div class="ko-fill" id="fill"></div>
   <div class="ko-row">
     <span class="ko-cur"><span id="count">0</span></span>
@@ -61,6 +63,7 @@
   const WINDOW_MS = S.trenSn * 1000;
   const TICK_MS = 250;
   const RELAY_DOWN_MS = 5000;
+  const SLEEP_MS = 600;       // longer than every exit transition in themes.css
   let times = [];
   let train = null;           // { count, endsAt } while a train runs
   let tickTimer = null, stopRelay = null, downTimer = null, sampleMode = false;
@@ -72,11 +75,19 @@
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   };
 
+  let sleepTimer = null;
+  function setIdle(idle){
+    elBar.classList.toggle('is-idle', idle);
+    if (sleepTimer !== null) { clearTimeout(sleepTimer); sleepTimer = null; }
+    if (idle) sleepTimer = setTimeout(() => { sleepTimer = null; elBar.classList.add('is-asleep'); }, SLEEP_MS);
+    else elBar.classList.remove('is-asleep');
+  }
+
   function tick(){
     const now = Date.now();
     if (!train || now >= train.endsAt) {
       train = null;
-      elBar.classList.add('is-idle');
+      setIdle(true);
       if (tickTimer !== null) { clearInterval(tickTimer); tickTimer = null; }
       K.debug({ train: 'none' });
       if (sampleMode) setTimeout(sample, 1500);
@@ -94,8 +105,8 @@
     train = next;
     if (!train) { tick(); return; }
     if (changed) {
-      elCount.textContent = '×' + K.fmt(train.count);
-      elBar.classList.remove('is-idle');
+      elCount.textContent = K.ltr(S, '×' + K.fmt(train.count));
+      setIdle(false);
       if (grew) { elBar.classList.remove('ko-bump'); void elBar.offsetWidth; elBar.classList.add('ko-bump'); }
     }
     if (tickTimer === null) tickTimer = setInterval(tick, TICK_MS);
@@ -124,6 +135,7 @@
   window.addEventListener('pagehide', function(){
     if (tickTimer !== null) clearInterval(tickTimer);
     if (downTimer !== null) clearTimeout(downTimer);
+    if (sleepTimer !== null) clearTimeout(sleepTimer);
     if (stopRelay) stopRelay();
   });
 
@@ -139,7 +151,12 @@
     return;
   }
   stopRelay = K.connectRelay(S.relayAdresi + '/events', {
-    onMessage: (ev) => { if (ev.kind === 'stats') { times = K.parseStats(ev).subTimes; update(); } },
+    onMessage: (ev) => {
+      if (ev.kind !== 'stats') return;
+      const offset = K.clockOffset(ev);
+      times = K.parseStats(ev).subTimes.map((x) => ({ at: x.at + offset, n: x.n }));
+      update();
+    },
     onStatus: onStatus
   });
 })();

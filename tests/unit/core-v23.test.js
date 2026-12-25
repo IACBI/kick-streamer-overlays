@@ -26,6 +26,8 @@ async function testSettingsV23() {
     eq(K.normalize({ geriSayimSaat: '21:30' }).geriSayimSaat, '21:30', '21:30');
     eq(K.normalize({ geriSayimSaat: ' 00:00 ' }).geriSayimSaat, '00:00', 'padded input');
     eq(K.normalize({ geriSayimSaat: '23:59' }).geriSayimSaat, '23:59', '23:59');
+    eq(K.normalize({ geriSayimSaat: '20.30' }).geriSayimSaat, '20:30', 'a dot, as Turkish and German write it');
+    eq(K.normalize({ geriSayimSaat: '9.05' }).geriSayimSaat, '09:05', 'a dot with one hour digit');
     ['24:00', '12:60', '1:5', 'abc', '', '12', '12:30:00', '-1:00', 12.5, null, undefined].forEach((v) =>
       eq(K.normalize({ geriSayimSaat: v }).geriSayimSaat, '', 'value ' + JSON.stringify(v)));
   });
@@ -482,6 +484,9 @@ async function testCreateGoalBar() {
     ok(!a.els.delta.classes.has('is-neg'), 'is-neg removed');
     a.gb.set(100, 0);
     eq(a.els.delta.hidden, true, 'zero hides');
+    const ar = make({ dil: 'ar' });
+    ar.gb.set(100, 3);
+    eq(ar.els.delta.textContent, '\u200E+3', 'a right-to-left page keeps the sign in front');
     const b = make({ oturumFarkiGoster: false });
     b.gb.set(100, 5);
     eq(b.els.delta.hidden, true, 'setting off hides');
@@ -492,6 +497,49 @@ async function testCreateGoalBar() {
     gb.set(500, 4);
     gb.set(600, 4);
     eq(els.val.textContent, '600', 'value');
+  });
+
+  await check('placeholder(): shows the number, but the first real value after it is a page load, not a gain', () => {
+    const { gb, els } = make();
+    gb.placeholder(0);
+    eq(els.val.textContent, '0', 'stand-in shown');
+    gb.placeholder(40);
+    eq(els.val.textContent, '40', 'a later stand-in');
+    gb.set(1200, 0);
+    eq(els.val.textContent, '1,200', 'real value');
+    ok(els.bar.classes.has('is-goal'), 'goal state');
+    ['ko-goal-pulse', 'ko-milestone', 'ko-bump'].forEach((c) => ok(!els.bar.classes.has(c), 'no ' + c));
+    const b = make();
+    b.gb.placeholder(0);
+    b.gb.set(0, 0);
+    b.gb.set(300, 0);
+    ok(b.els.bar.classes.has('ko-milestone'), 'a gain over a confirmed 0 is still celebrated');
+  });
+
+  await check('set(): with hedefArtis a lost follower below a moved goal plays nothing', () => {
+    const { gb, els } = make({ hedefArtis: 1000 });
+    gb.set(1000, 0);
+    gb.set(999, 0);
+    ['ko-milestone', 'ko-goal-pulse', 'ko-bump'].forEach((c) => ok(!els.bar.classes.has(c), 'no ' + c));
+    eq(els.pct.textContent, '99%', 'just below the goal is not 100%');
+  });
+
+  await check('set(): with hedefArtis a goal that moves up pulses once, without a milestone on top', () => {
+    const { gb, els } = make({ hedefArtis: 1000 });
+    gb.set(990, 0);
+    gb.set(2600, 0);
+    ok(els.bar.classes.has('ko-goal-pulse'), 'pulse');
+    ok(!els.bar.classes.has('ko-milestone'), 'no milestone');
+  });
+
+  await check('set(): the percent chip says 100% only at the goal', () => {
+    const { gb, els } = make();
+    gb.set(995, 0);
+    eq(els.pct.textContent, '99%', '995 of 1000');
+    gb.set(1000, 0);
+    eq(els.pct.textContent, '100%', 'at the goal');
+    gb.set(1500, 0);
+    eq(els.pct.textContent, '100%', 'above the goal');
   });
 
   await check('set(): animasyon=normal tweens the value over frames; off jumps', () => {
@@ -703,6 +751,64 @@ async function testPoller() {
     await clock.advance(0);
     eq(n, 2, 'run on visible');
     p.stop();
+  });
+
+  await check('showing a page again during a Retry-After waits for its end', async () => {
+    let n = 0;
+    const doc = fakeVisibilityDocument(false);
+    const { clock, p } = setup(async () => { n += 1; return { ok: false, retryAfterMs: 60000 }; }, {}, { document: doc });
+    p.start();
+    await clock.advance(0);
+    for (let i = 0; i < 10; i += 1) { doc.setHidden(true); await clock.advance(1000); doc.setHidden(false); await clock.advance(1000); }
+    eq(n, 1, 'no request inside the pause');
+    doc.setHidden(true);
+    await clock.advance(30000);
+    doc.setHidden(false);
+    await clock.advance(9999);
+    eq(n, 1, 'one millisecond early');
+    await clock.advance(1);
+    eq(n, 2, 'the rest of the pause was waited out');
+    p.stop();
+  });
+
+  await check('showing a page again right after a success waits a short gap, not the whole interval', async () => {
+    let n = 0;
+    const doc = fakeVisibilityDocument(false);
+    const { clock, p } = setup(async () => { n += 1; return { ok: true }; }, { intervalMs: 30000 }, { document: doc });
+    p.start();
+    await clock.advance(0);
+    for (let i = 0; i < 4; i += 1) { doc.setHidden(true); await clock.advance(1000); doc.setHidden(false); await clock.advance(1000); }
+    eq(n, 1, 'quick scene switches add no requests');
+    await clock.advance(2000);
+    eq(n, 2, 'run 10 s after the last one');
+    doc.setHidden(true);
+    await clock.advance(12000);
+    doc.setHidden(false);
+    await clock.advance(0);
+    eq(n, 3, 'later than the gap: at once');
+    p.stop();
+  });
+
+  await check('the network coming back cuts our own back-off short, but not a pause Kick asked for', async () => {
+    for (const [answer, wait] of [[{ ok: false }, 500], [{ ok: false, retryAfterMs: 60000 }, 60000]]) {
+      let n = 0, online = null;
+      const clock = fakeClock();
+      const { K, ctx } = loadCore(Object.assign(clock.opts(), {
+        addEventListener: (name, fn) => { if (name === 'online') online = fn; },
+        removeEventListener: (name, fn) => { if (fn === online) online = null; }
+      }));
+      setRandom(ctx, 0.5);
+      const p = K.poller(async () => { n += 1; return answer; }, { intervalMs: 1000, jitter: 0 });
+      p.start();
+      await clock.advance(0);
+      online();
+      await clock.advance(wait - 1);
+      eq(n, 1, 'not before ' + wait);
+      await clock.advance(1);
+      eq(n, 2, 'at ' + wait);
+      p.stop();
+      eq(online, null, 'listener removed on stop');
+    }
   });
 }
 

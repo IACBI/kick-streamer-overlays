@@ -90,7 +90,7 @@
 
   var HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
   // https anywhere, or plain http only for loopback (local mock servers and tests).
-  var CLOCK_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+  var CLOCK_RE = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/;
   var URL_RE = /^(https:\/\/\S+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/i;
 
   function asStr(v, d, max) {
@@ -129,7 +129,8 @@
     if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
     return d;
   }
-  // "HH:MM" 24h, zero-padded; anything else falls back (an empty default means "not set").
+  // "HH:MM" 24h, zero-padded; "20.30", as Turkish and German write it, becomes "20:30". Anything else falls back
+  // (an empty default means "not set").
   function asClock(v, d) {
     var m = typeof v === 'string' ? CLOCK_RE.exec(v.trim()) : null;
     return m ? (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2] : d;
@@ -240,6 +241,18 @@
 
   // Settings saved in the studio (or AYARLAR.js edited by hand) reach a page the relay serves within a few seconds:
   // it asks for the file's revision and reloads when it changes. One watcher per page; a hidden page does not ask.
+  // The flag set right before that reload tells the page it was not refreshed by hand (autoReloaded). It is taken
+  // away as soon as the page loads, so it holds for one reload only.
+  var AUTO_RELOAD_KEY = 'ko:autoReload';
+  var autoReload = (function () {
+    try {
+      var on = global.sessionStorage.getItem(AUTO_RELOAD_KEY) === '1';
+      if (on) global.sessionStorage.removeItem(AUTO_RELOAD_KEY);
+      return on;
+    } catch (e) { return false; }   // no storage: every load counts as a refresh by hand
+  })();
+  function autoReloaded() { return autoReload; }
+
   var SETTINGS_POLL_MS = 3000;
   var watching = false;
   function watchSettings(base) {
@@ -253,7 +266,10 @@
         busy = false;
         if (!r.ok || !r.data || typeof r.data.rev !== 'number') return;
         if (rev === null) rev = r.data.rev;
-        else if (r.data.rev !== rev) global.location.reload();
+        else if (r.data.rev !== rev) {
+          try { global.sessionStorage.setItem(AUTO_RELOAD_KEY, '1'); } catch (e) { /* storage blocked */ }
+          global.location.reload();
+        }
       });
     }
     // The first answer is what this page loaded with, so it is asked for at once: a save a moment later still counts.

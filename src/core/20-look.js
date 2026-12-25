@@ -31,9 +31,15 @@
     });
   }
 
-  /** A label in the settings language; "both" shows Turkish / English. vars fill {name} slots, {n} also picks the plural. */
+  /**
+   * A label in the settings language; "both" shows Turkish / English, or one of them when they read the same.
+   * vars fill {name} slots, {n} also picks the plural.
+   */
   function t(s, key, vars) {
-    if (s.dil === 'both') return message('tr', key, vars) + ' / ' + message('en', key, vars);
+    if (s.dil === 'both') {
+      var tr = message('tr', key, vars), en = message('en', key, vars);
+      return tr === en ? tr : tr + ' / ' + en;
+    }
     return message(LOCALES[s.dil] ? s.dil : 'en', key, vars);
   }
 
@@ -46,6 +52,9 @@
     root.lang = s.dil === 'both' || !LOCALES[s.dil] ? 'en' : s.dil;
     root.dir = RTL[s.dil] ? 'rtl' : 'ltr';
   }
+
+  /** A sign and a number, such as +3 or ×7. A right-to-left page would show 3+, so a mark there keeps the order. */
+  function ltr(s, text) { return RTL[s.dil] ? '\u200E' + text : text; }
 
   /** The BCP 47 tag for speech and dates; "both" speaks Turkish, the first half of its labels. */
   function speechLang(s) {
@@ -301,16 +310,17 @@
       total = Number(total) || 0;
       // Auto-step (hedefArtis): a reached goal moves up by the step. Reaching it live is still celebrated once.
       var stepped = stepGoal(baseGoal, s.hedefArtis, total);
-      if (stepped !== goal) {
+      var moved = stepped !== goal;
+      if (moved) {
         var celebrate = last !== null && stepped > goal && !!s.hedefKutlama && !!els.bar;
         goal = stepped;
-        lastPct = 0;
         if (els.goal) setText(els.goal, fmt(goal));
         if (celebrate) once(els.bar, 'ko-goal-pulse', 1100, slots.pulse);
       }
       var p = pct(total, goal);
       var increased = last !== null && total > last;
-      var crossed = !!els.bar && !!s.hedefKutlama && last !== null &&
+      // A goal that moved in this call has its own pulse, and its percentages do not compare with the old ones.
+      var crossed = !!els.bar && !!s.hedefKutlama && increased && !moved &&
         [25, 50, 75].some(function (m) { return lastPct < m && p >= m; });
       var wantGoal = !!els.bar && !!s.hedefKutlama && goal > 0 && total >= goal;
       // The first value is a page load, not an event, so it gets the goal state without the pulse.
@@ -346,35 +356,45 @@
       if (increased && els.fill && !instant) once(els.fill, 'ko-shine', 1500, slots.shine);
       if (els.pct) {
         els.pct.hidden = !s.yuzdeGoster;
-        if (s.yuzdeGoster) setText(els.pct, Math.round(p) + '%');
+        // 100% only when the goal is reached: 995 of 1000 rounds to 99, not 100.
+        if (s.yuzdeGoster) setText(els.pct, (total < goal ? Math.min(99, Math.round(p)) : Math.round(p)) + '%');
       }
       if (els.delta) {
         var d = Number(delta) || 0, showDelta = !!s.oturumFarkiGoster && d !== 0;
         els.delta.hidden = !showDelta;
         if (showDelta) {
-          setText(els.delta, (d > 0 ? '+' : '-') + fmt(Math.abs(d)));
+          setText(els.delta, ltr(s, (d > 0 ? '+' : '-') + fmt(Math.abs(d))));
           els.delta.classList.toggle('is-neg', d < 0);
         }
       }
       last = total;
       lastPct = p;
     }
+    // A stand-in shown until the first real value (0, or the fallback count from the settings). It leaves `last`
+    // empty, so that first value counts as a page load and not as a live gain.
+    function placeholder(total) {
+      set(total);
+      last = null;
+    }
     function destroy() {
       if (cancel) cancel();
       [slots.milestone, slots.pulse, slots.shine].forEach(function (sl) { if (sl.t) clearTimeout(sl.t); sl.t = null; });
       cancel = null;
     }
-    return { set: set, destroy: destroy };
+    return { set: set, placeholder: placeholder, destroy: destroy };
   }
 
   // Runs fn on a timer without overlapping runs. fn resolves { ok, retryAfterMs? }.
-  // Failures back off exponentially; hidden pages pause and resume with an immediate run.
+  // Failures back off exponentially. Hidden pages pause; showing one runs it at once, unless the last run was a moment
+  // ago or Kick asked for a pause: a scene switch must not turn into extra requests.
+  var RESUME_GAP_MS = 10000;
   function poller(fn, o) {
     o = o || {};
     var interval = Number(o.intervalMs) > 0 ? Number(o.intervalMs) : 30000;
     var jitter = o.jitter === undefined ? 0.1 : Math.max(0, Number(o.jitter) || 0);
     var maxBackoff = Number(o.maxBackoffMs) > 0 ? Number(o.maxBackoffMs) : 300000;
     var timer = null, active = false, inflight = null, failures = 0, nextAt = 0, listening = false;
+    var showFrom = 0, onlineFrom = 0;   // earliest runs after the page is shown and after the network is back
 
     function hidden() { var d = global.document; return !!(d && d.hidden); }
     function spread(ms) { return jitter ? ms * (1 + (Math.random() * 2 - 1) * jitter) : ms; }
@@ -400,29 +420,42 @@
         try { r = await Promise.resolve().then(fn); } catch (e) { r = null; }
         inflight = null;
         if (!active) return;
-        var delay;
+        var delay, end = Date.now();
         if (r && r.ok) {
           failures = 0;
           delay = spread(interval);
+          showFrom = onlineFrom = end + Math.min(RESUME_GAP_MS, interval / 2);
         } else {
           failures += 1;
           delay = Math.min(maxBackoff, spread(interval * Math.pow(2, failures)));
-          var ra = r ? Number(r.retryAfterMs) : 0;
+          var ra = (r && Number(r.retryAfterMs)) || 0;
           if (ra > delay) delay = ra;
+          showFrom = end + delay;
+          // Our own back-off was a guess about a dead network; a pause Kick asked for still holds.
+          onlineFrom = end + Math.max(ra, Math.min(RESUME_GAP_MS, interval / 2));
         }
         arm(delay);
       })();
       return inflight;
     }
-    function onVisible() { if (active && !hidden()) run(); }
+    function resume(from) {
+      if (!active || inflight || hidden()) return;
+      var wait = from - Date.now();
+      if (wait > 0) arm(wait);
+      else run();
+    }
+    function onVisible() { resume(showFrom); }
+    function onOnline() { showFrom = Math.min(showFrom, onlineFrom); resume(showFrom); }
 
     return {
       start: function () {
         if (active) return;
         active = true;
         failures = 0;
+        showFrom = onlineFrom = 0;
         var d = global.document;
         if (d && typeof d.addEventListener === 'function') { d.addEventListener('visibilitychange', onVisible); listening = true; }
+        if (typeof global.addEventListener === 'function') global.addEventListener('online', onOnline);
         run();
       },
       stop: function () {
@@ -430,6 +463,7 @@
         clear();
         var d = global.document;
         if (listening && d && typeof d.removeEventListener === 'function') d.removeEventListener('visibilitychange', onVisible);
+        if (typeof global.removeEventListener === 'function') global.removeEventListener('online', onOnline);
         listening = false;
       },
       now: function () { return run(); },

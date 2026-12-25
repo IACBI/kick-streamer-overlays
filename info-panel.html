@@ -69,6 +69,8 @@
     box-shadow: 0 1px 3px rgba(0, 0, 0, .4);
     animation: ko-rise-in var(--ko-dur-in, .5s) var(--ko-ease, cubic-bezier(.2, .8, .2, 1)) backwards;
   }
+  /* Offline the panel is invisible, so its loops only pause; the script adds this once the exit has finished. */
+  .ko-panel.is-asleep * { animation-play-state: paused; }
   /* No fresh data while live: the numbers are frozen, so the pulse stops and the panel dims. */
   .ko-panel.is-stale:not(.is-off) { opacity: .55; }
   .ko-dot { transition: background-color var(--ko-dur-out, .35s) ease, box-shadow var(--ko-dur-out, .35s) ease; }
@@ -84,7 +86,7 @@
 </style>
 </head>
 <body>
-<div class="ko-panel is-off" id="panel">
+<div class="ko-panel is-off is-asleep" id="panel">
   <span class="ko-dot"></span>
   <span class="ko-stat">
     <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.6 12S5.5 4.8 12 4.8 22.4 12 22.4 12 18.5 19.2 12 19.2 1.6 12 1.6 12Z"/><circle class="eye-iris" cx="12" cy="12" r="3.2"/></svg>
@@ -121,6 +123,7 @@
   // Kick's public channel data can lag a start or end by a minute or more, so for a while after a relay event
   // a poll that disagrees with it is ignored instead of flipping the panel back.
   const RELAY_HOLD_MS = 3 * 60 * 1000;
+  const SLEEP_MS = 600;           // longer than every exit transition in themes.css
 
   let live = false;
   let startMs = null;
@@ -138,6 +141,7 @@
   let title = '';         // stream title, shown only with bilgiBaslik
   let stopRelay = null;   // from K.connectRelay, once the relay reports stream events
   let relayHold = null;   // { live, at } from the last relay stream event
+  let titleHold = null;   // { title, at } from the last relay event that named a title
 
   function setViewers(target){
     if (cancelViewers) cancelViewers();
@@ -184,6 +188,14 @@
     try { localStorage.setItem(PEAK_KEY, JSON.stringify({ startMs: startMs, peak: peak })); } catch (e) { /* storage blocked */ }
   }
 
+  let sleepTimer = null;
+  function setOff(off){
+    elPanel.classList.toggle('is-off', off);
+    if (sleepTimer !== null) { clearTimeout(sleepTimer); sleepTimer = null; }
+    if (off) sleepTimer = setTimeout(() => { sleepTimer = null; elPanel.classList.add('is-asleep'); }, SLEEP_MS);
+    else elPanel.classList.remove('is-asleep');
+  }
+
   function apply(info){
     if (typeof info.title === 'string') title = info.title;
     if (!info.live) {
@@ -194,7 +206,7 @@
       stopTicker();
       if (cancelViewers) cancelViewers();
       shownViewers = 0;
-      elPanel.classList.add('is-off');
+      setOff(true);
       showPeak();
       showTitle();
       return;
@@ -202,7 +214,7 @@
     live = true;
     if (info.startMs !== null) startMs = info.startMs;
     else if (startMs === null) startMs = Date.now();
-    elPanel.classList.remove('is-off');
+    setOff(false);
     viewers = info.viewers;
     setViewers(viewers);
     if (!PREVIEW) recordPeak(viewers);
@@ -227,6 +239,7 @@
       K.note(elNote, S, '');
       const info = K.parse.live(r.data);
       const held = relayHold && Date.now() - relayHold.at < RELAY_HOLD_MS && info.live !== relayHold.live;
+      if (titleHold && Date.now() - titleHold.at < RELAY_HOLD_MS) info.title = titleHold.title;
       if (!held) apply(info);
     } else {
       failures += 1;
@@ -252,10 +265,12 @@
   function onRelay(ev){
     if (ev.kind === 'live') {
       relayHold = { live: !!ev.live, at: Date.now() };
+      titleHold = ev.live && ev.title ? { title: ev.title, at: Date.now() } : null;
       if (ev.live) apply({ live: true, viewers: live ? viewers : 0, startMs: K.parse.time(ev.startedAt || ''), title: ev.title });
       else apply({ live: false, viewers: 0, startMs: null, title: '' });
     } else if (ev.kind === 'meta' && typeof ev.title === 'string') {
       title = ev.title;
+      titleHold = { title: title, at: Date.now() };
       showTitle();
     }
   }
@@ -299,6 +314,7 @@
     poller.stop();
     if (stopRelay) stopRelay();
     stopTicker();
+    if (sleepTimer !== null) clearTimeout(sleepTimer);
     if (cancelViewers) cancelViewers();
     if (debugTimer !== null) clearInterval(debugTimer);
   });

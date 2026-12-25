@@ -51,11 +51,19 @@ async function testThemesAndPages() {
   });
 
   await check('themes.css: every overlay component class is defined', () => {
-    const components = ['ko-bar', 'ko-fill', 'ko-row', 'ko-cur', 'ko-label', 'ko-sep', 'ko-goal', 'ko-chip', 'is-neg',
+    const components = ['ko-bar', 'ko-fill', 'ko-row', 'ko-cur', 'ko-label', 'ko-goal', 'ko-chip', 'is-neg',
       'ko-bump', 'ko-panel', 'is-off', 'ko-dot', 'ko-stat', 'ko-val', 'ko-sep-v', 'ko-feed', 'ko-msg', 'is-leaving',
       'ko-badges', 'ko-badge', 'ko-user', 'ko-text', 'ko-emote', 'ko-bcast', 'ko-note', 'is-hidden', 'ko-hint',
       'ko-alert-stage', 'ko-alert', 'is-out', 'ko-alert-icon', 'ko-alert-body', 'ko-alert-title', 'ko-alert-name', 'ko-alert-detail', 'ko-alert-msg'];
     components.forEach((c) => ok(new RegExp('\\.' + c + '(?![\\w-])').test(css), 'missing .' + c));
+  });
+
+  await check('a page that is missing or does not load the core is an error, so its checks fail', () => {
+    for (const page of ['no-such-page.html', 'LICENSE']) {
+      let err = null;
+      try { pageHtml(page); } catch (e) { err = e; }
+      ok(err, page + ' must throw');
+    }
   });
 
   for (const page of OVERLAY_PAGES) {
