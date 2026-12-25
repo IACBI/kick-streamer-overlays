@@ -173,6 +173,21 @@ async function testPageRelayFrames() {
     eq(p.$('title').textContent, 'Newer title', 'Kick decides again after the hold');
   });
 
+  await check('info-panel: the peak tag leaves its corner to the status note and comes back with the data', async () => {
+    let up = true;
+    const net = fakeNet(() => (up ? jsonRes({ livestream: { is_live: true, viewer_count: 5, start_time: '2026-10-01 10:00:00' } }) : { status: 500, body: {} }));
+    const p = openPage('info-panel.html', { settings: S({ relayAdresi: '' }), fetch: net.fetch });
+    const shown = () => [!p.$('peak').hidden, !p.$('note').classList.contains('is-hidden')];
+    await p.clock.advance(100);
+    eq(shown(), [true, false], 'live: the tag, no note');
+    up = false;
+    await p.clock.advance(30 * 60000);
+    eq(shown(), [false, true], 'Kick is away: the note alone');
+    up = true;
+    await p.clock.advance(30 * 60000);
+    eq(shown(), [true, false], 'back: the tag again');
+  });
+
   await check('sub-train: relay times are read with the relay clock, and an empty stats frame ends the train', async () => {
     const p = openPage('sub-train.html', { settings: S({ trenSn: 120 }) });
     const now = p.clock.t - 130000;

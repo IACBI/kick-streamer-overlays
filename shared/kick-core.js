@@ -1545,7 +1545,7 @@
   function aliases() { return Object.assign({}, ALIASES); }
 
   global.KickOverlay = {
-    version: '3.3.0',
+    version: '3.3.1',
     enums: enumsOf,
     schemaKeys: schemaKeys,
     aliases: aliases,

@@ -4,6 +4,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-25
+
 ### Security
 
 - Importing a settings file in the studio can no longer point the relay address at another computer. The relay check would have sent the access key there.
@@ -50,6 +52,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - The studio's preview scrolls with the page on short windows and no longer covers the field in focus on narrow ones. Buttons in the studio and the dock keep the keyboard focus, and screen readers hear each field's hint.
 - The dock refuses empty minutes instead of ending the countdown, and its messages stay in view.
 - The info panel and the sub train stop animating while they are hidden.
+- When Kick cannot be reached during a stream, the info panel's note no longer lies over the peak viewers tag.
 
 ## [3.3.0] - 2026-11-12
 
