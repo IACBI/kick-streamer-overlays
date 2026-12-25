@@ -4,6 +4,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-25
+
 ### Changed
 
 - Leaderboard and recent events: rows that stay glide to their new place, and only new names fade in. Before, every update blanked the whole leaderboard for half a second.
