@@ -245,6 +245,8 @@
     "g.relay": "Avançado: relay",
     "g.css": "Avançado: CSS personalizado",
     "warn.css": "Este CSS não é usado: tem uma regra que carrega algo de outro lugar, uma barra invertida ou mais de 2000 caracteres.",
+    "warn.time": "Este horário não é usado. Escreva no formato de 24 horas, ex.: 21:30.",
+    "warn.relay": "Este endereço não é usado; o estúdio usa {url} no lugar dele. Só são aceitos https ou http em 127.0.0.1 / localhost.",
     "f.ozelCss": "CSS personalizado (todos os overlays)",
     "h.ozelCss": "Até 2000 caracteres, aplicados sobre o tema. Regras que carregam arquivos ou fontes de outro lugar (url(), @import, @font-face, image-set) e barras invertidas não são aceitas; esse valor é ignorado por completo.",
     "f.sohbetYatay": "Chat horizontal (uma linha)",

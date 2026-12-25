@@ -83,7 +83,14 @@ class El {
     for (let el = this; el; el = el.parent) (el.listeners[name] || []).forEach((fn) => fn(e));
   }
   click() { this.fire('click'); }
-  focus() {}
+  get disabled() { return 'disabled' in this.attrs; }
+  // As in a browser: a control that is disabled while it has the focus loses it.
+  set disabled(v) {
+    if (v) this.attrs.disabled = ''; else delete this.attrs.disabled;
+    const doc = this.root();
+    if (v && doc.activeElement === this) doc.activeElement = doc.body;
+  }
+  focus() { if (!this.disabled) this.root().activeElement = this; }
   select() {}
   scrollIntoView() {}
 }
@@ -124,7 +131,7 @@ async function openStudio(opts = {}) {
     }
   };
   Object.assign(doc, {
-    documentElement: root, body: doc.querySelector('body'), hidden: false,
+    documentElement: root, body: doc.querySelector('body'), activeElement: doc.querySelector('body'), hidden: false,
     getElementById: (id) => doc.all().find((e) => e.id === id) || null,
     createElement: (tag) => new El(tag)
   });
@@ -141,9 +148,9 @@ async function openStudio(opts = {}) {
     console, URLSearchParams, AbortController, URL: PageUrl, document: doc, innerWidth: 1280, innerHeight: 900,
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: () => 1, clearInterval() {},
     crypto: globalThis.crypto, addEventListener() {}, history: { replaceState() {} },
-    navigator: { languages: ['en'], clipboard: { writeText: async () => {} } },
+    navigator: { languages: [opts.language || 'en'], clipboard: { writeText: async () => {} } },
     localStorage: opts.storage || fakeStorage(),
-    location: { protocol: page.protocol, hostname: page.hostname, origin, href: page.href, pathname: page.pathname, search: '', hash: '' },
+    location: { protocol: page.protocol, hostname: page.hostname, origin, href: page.href, pathname: page.pathname, search: opts.search || '', hash: '' },
     Blob: function (parts) { this.text = parts.join(''); },
     FileReader: function () { this.readAsText = (file) => { this.result = file.text; this.onload(); }; },
     fetch: async (url, init) => {
@@ -360,6 +367,41 @@ async function testStudio() {
     const [w, h, x, y] = chatItem();
     eq([card(), w, h], ['1280 × 80', 1280, 80], 'card and export');
     ok(x >= 0 && y >= 0 && x + w <= 1920 && y + h <= 1080, 'the strip fits the canvas');
+  });
+
+  await check('studio: a refused target time keeps its text and says why, and is never used', async () => {
+    const s = await openStudio();
+    s.type('geriSayimSaat', '2');
+    ok(s.$('saat-uyari').hidden, 'no warning while a time is still being typed');
+    for (const bad of ['9:5', '25:99', 'x']) {
+      s.set('geriSayimSaat', bad);
+      s.set('kanal', 'someone');
+      eq(s.field('geriSayimSaat').value, bad, 'text');
+      ok(!s.$('saat-uyari').hidden && s.$('saat-uyari').textContent !== '', 'warning for ' + bad);
+      ok(!/countdownTime/.test(s.link('countdown')), 'link for ' + bad);
+    }
+    s.type('geriSayimSaat', '9:05');
+    ok(s.$('saat-uyari').hidden, 'the warning goes away as soon as the time is valid');
+    s.leave('geriSayimSaat');
+    eq(s.field('geriSayimSaat').value, '09:05', 'a valid time is written back normalized');
+    ok(/countdownTime=09%3A05/.test(s.link('countdown')), s.link('countdown'));
+  });
+
+  await check('studio: a refused relay address keeps its text and says which address is used instead', async () => {
+    const s = await openStudio();
+    s.set('relayAdresi', 'http://192.168.1.5:8790');
+    eq(s.$('relayAdresi').value, 'http://192.168.1.5:8790', 'text');
+    ok(!s.$('relay-uyari').hidden && s.$('relay-uyari').textContent.includes('http://127.0.0.1:8790'), s.$('relay-uyari').textContent);
+    ok(!/192\.168/.test(s.$('cikti').value), 'not in the settings file');
+    s.$('relayKontrol').click();
+    await flush();
+    ok(s.calls.every((c) => !c.url.includes('192.168')), 'never asked');
+    s.set('relayAdresi', 'http://localhost:9000/');
+    ok(s.$('relay-uyari').hidden, 'warning gone');
+    eq(s.$('relayAdresi').value, 'http://localhost:9000', 'a valid address is written back');
+    s.set('relayAdresi', 'nope');
+    s.$('sifirlaEvet').click();
+    ok(s.$('relayAdresi').value === '' && s.$('relay-uyari').hidden, 'reset clears it');
   });
 }
 

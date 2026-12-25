@@ -245,6 +245,8 @@
     "g.relay": "Gelişmiş: relay",
     "g.css": "Gelişmiş: özel CSS",
     "warn.css": "Bu CSS kullanılmıyor: dışarıdan yükleme yapan bir kural, ters eğik çizgi var ya da 2000 karakteri aşıyor.",
+    "warn.time": "Bu saat kullanılmıyor. 24 saat biçiminde yaz, örneğin 21:30.",
+    "warn.relay": "Bu adres kullanılmıyor; stüdyo onun yerine {url} adresini kullanır. Yalnızca https ya da 127.0.0.1 / localhost üzerinde http kabul edilir.",
     "f.ozelCss": "Özel CSS (tüm overlay’ler)",
     "h.ozelCss": "En çok 2000 karakter; temanın üzerine uygulanır. Dışarıdan dosya ya da yazı tipi yükleyen kurallar (url(), @import, @font-face, image-set) ve ters eğik çizgi kabul edilmez; böyle bir değer tümüyle yok sayılır.",
     "f.sohbetYatay": "Yatay sohbet (tek satır)",

@@ -204,12 +204,17 @@
     return typeof raw === 'string' && raw.replace(/\/\*[\s\S]*?\*\//g, '').trim() !== '' && K.normalize({ ozelCss: raw }).ozelCss === '';
   }
 
-  // Writes settings back normalized, so the form shows what is used. Refused custom CSS keeps its text, next to the
-  // warning that explains it, until the user fixes or clears it.
+  function timeRefused(raw) {
+    return typeof raw === 'string' && raw.trim() !== '' && K.normalize({ geriSayimSaat: raw }).geriSayimSaat === '';
+  }
+
+  // Writes settings back normalized, so the form shows what is used. Refused custom CSS and a refused target time keep
+  // their text, next to the warning that explains it, until the user fixes or clears them.
   function writeBack(raw) {
     var s = K.normalize(raw);
     writeForm(s);
     if (cssRefused(raw.ozelCss)) form.elements.namedItem('ozelCss').value = raw.ozelCss;
+    if (timeRefused(raw.geriSayimSaat)) form.elements.namedItem('geriSayimSaat').value = raw.geriSayimSaat;
   }
 
   // Only what that overlay reads, so edits to other overlays' settings never reload the frame.
@@ -222,10 +227,14 @@
     return q.toString();
   }
 
+  // A relay address the core accepts, normalized; '' for the rest, which it would silently turn into the default.
+  function acceptedRelay(v) {
+    var used = K.normalizeLocal({ relayAdresi: v }).relayAdresi;
+    return used === String(v).trim().replace(/\/+$/, '') ? used : '';
+  }
+
   function relayValue() {
-    var v = relayEl.value.trim();
-    if (SELF && !v) return window.location.origin;
-    return K.normalizeLocal({ relayAdresi: v }).relayAdresi;
+    return acceptedRelay(relayEl.value) || (SELF ? window.location.origin : RELAY_DEFAULT);
   }
 
   // The overlay's OBS source size with these settings.
@@ -1162,6 +1171,21 @@
     warn.textContent = refused ? t('warn.css') : '';
   }
 
+  // A refused target time or relay address is not used either. `typing` is the field being edited: a half-typed value
+  // gets no warning before the field is left, but a warning already there goes away as soon as the value is right.
+  function checkRefused(el, warn, refused, text, typing) {
+    if (refused && warn.hidden && typing === el) return;
+    warn.hidden = !refused;
+    warn.textContent = refused ? text : '';
+  }
+
+  function checkInputs(typing) {
+    var time = $('geriSayimSaat');
+    checkRefused(time, $('saat-uyari'), timeRefused(time.value), t('warn.time'), typing);
+    var relay = relayEl.value;
+    checkRefused(relayEl, $('relay-uyari'), relay.trim() !== '' && !acceptedRelay(relay), t('warn.relay', { url: relayValue() }), typing);
+  }
+
   // ---- Relay check -----------------------------------------------------------
 
   // A running relay's /health as [level, text] lines, each telling the streamer what to do next.
@@ -1309,9 +1333,7 @@
     try { url = new URL(String(v)); } catch (e) { return ''; }
     var here = url.protocol === 'http:' && /^(?:127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname);
     if (!here && url.origin !== window.location.origin) return '';
-    // The core has the last word: an address it refuses would silently become the default one.
-    var used = K.normalizeLocal({ relayAdresi: v }).relayAdresi;
-    return used === String(v).trim().replace(/\/+$/, '') ? used : '';
+    return acceptedRelay(v);
   }
 
   // Whitelist first, then K.normalize: unknown keys, credentials and non-primitive values never get in.
@@ -1354,7 +1376,8 @@
 
   // ---- Main update ----------------------------------------------------------
 
-  function update() {
+  // `typing`: the field an input event came from, if any.
+  function update(typing) {
     var s = currentSettings();
     document.documentElement.style.setProperty('--st-accent', s.renk);
     paintChoices();
@@ -1362,6 +1385,7 @@
     refreshCards(s);
     checkAccent(s);
     checkCss();
+    checkInputs(typing);
     saveDraft();
     markDirty();
     scheduleFrame();
@@ -1381,13 +1405,13 @@
         var h = v.charAt(0) === '#' ? v : '#' + v;
         if (HEX_RE.test(h)) $('renk').value = hex6(h).toLowerCase();
       }
-      update();
+      update(el);
     });
 
     // Blur or pick: write the normalized values back so the form shows what is used.
     form.addEventListener('change', function () {
       writeBack(readRaw());
-      if (relayEl.value.trim()) relayEl.value = relayValue();
+      if (acceptedRelay(relayEl.value)) relayEl.value = relayValue();
       update();
     });
 

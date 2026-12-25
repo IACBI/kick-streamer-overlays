@@ -247,6 +247,8 @@
       "g.relay": "Erweitert: Relay",
       "g.css": "Erweitert: eigenes CSS",
       "warn.css": "Dieses CSS wird nicht verwendet: Es enthält eine Regel, die etwas von woanders lädt, einen Backslash oder mehr als 2000 Zeichen.",
+      "warn.time": "Diese Uhrzeit wird nicht verwendet. Schreibe sie im 24-Stunden-Format, z. B. 21:30.",
+      "warn.relay": "Diese Adresse wird nicht verwendet; das Studio nutzt stattdessen {url}. Nur https oder http auf 127.0.0.1 / localhost wird akzeptiert.",
       "f.ozelCss": "Eigenes CSS (alle Overlays)",
       "h.ozelCss": "Bis zu 2000 Zeichen. Sie werden über das Design angewendet. Regeln, die Dateien oder Schriften von anderswo laden (url(), @import, @font-face, image-set), und Backslashes werden nicht akzeptiert; ein solcher Wert wird komplett ignoriert.",
       "f.sohbetYatay": "Horizontaler Chat (eine Zeile)",

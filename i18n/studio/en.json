@@ -245,6 +245,8 @@
     "g.relay": "Advanced: relay",
     "g.css": "Advanced: custom CSS",
     "warn.css": "This CSS is not used: it has a rule that loads from elsewhere, a backslash, or more than 2000 characters.",
+    "warn.time": "This time is not used. Write it as a 24-hour time, e.g. 21:30.",
+    "warn.relay": "This address is not used; the studio uses {url} instead. Only https, or http on 127.0.0.1 / localhost, is accepted.",
     "f.ozelCss": "Custom CSS (all overlays)",
     "h.ozelCss": "Up to 2000 characters, applied over the theme. Rules that load files or fonts from elsewhere (url(), @import, @font-face, image-set) and backslashes are not accepted; such a value is ignored as a whole.",
     "f.sohbetYatay": "Horizontal chat (one row)",
