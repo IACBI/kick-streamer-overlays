@@ -50,6 +50,20 @@ async function testThemesAndPages() {
     }));
   });
 
+  // OBS draws an overlay on its own, so a backdrop filter costs a render pass and can never show anything.
+  await check('themes.css: no backdrop filter, and the surfaces keep their own stacking context without it', () => {
+    ok(!/backdrop-filter/.test(css), 'backdrop-filter is back');
+    ['ko-bar', 'ko-panel', 'ko-alert', 'ko-list'].forEach((c) =>
+      ok(new RegExp('(?:^|\\n)\\.' + c + ' \\{[^}]*isolation: isolate').test(css), '.' + c + ' is not isolated'));
+  });
+
+  // The entrance also plays on an info panel or a sub train that loads hidden. Ending on opacity 1 would flash it.
+  await check('themes.css: the entrance ends on the element\'s own opacity', () => {
+    const rise = (/@keyframes ko-rise-in \{([^@]*?\})\s*\}/.exec(css) || [])[1] || '';
+    ok(/from \{[^}]*opacity: 0/.test(rise), 'no from opacity in ' + rise);
+    ok(/to \{/.test(rise) && !/to \{[^}]*opacity/.test(rise), 'the last frame sets an opacity: ' + rise);
+  });
+
   await check('themes.css: every overlay component class is defined', () => {
     const components = ['ko-bar', 'ko-fill', 'ko-row', 'ko-cur', 'ko-label', 'ko-goal', 'ko-chip', 'is-neg',
       'ko-bump', 'ko-panel', 'is-off', 'ko-dot', 'ko-stat', 'ko-val', 'ko-sep-v', 'ko-feed', 'ko-msg', 'is-leaving',

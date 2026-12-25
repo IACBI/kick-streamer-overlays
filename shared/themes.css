@@ -18,7 +18,6 @@
   --surface-border: rgba(255, 255, 255, 0.14);
   /* A real scrim under every translucent surface, so text survives light footage in every motion mode. */
   --surface-boost: rgb(10 12 18 / 70%);
-  --blur: 10px;
   /* Themes use a zero-size shadow instead of none, so shadow lists in the keyframes and in .is-goal stay valid.
      Offset + blur stays under the 18-20px a bar has to the OBS source edge, or the edge cuts the shadow into a line. */
   --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
@@ -102,7 +101,6 @@ body.theme-cinema {
   --surface: rgba(0, 0, 0, 0.6);
   --surface-border: rgba(255, 255, 255, 0.1);
   --surface-boost: transparent;
-  --blur: 0px;
   --fill-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 64%, #000), color-mix(in srgb, var(--accent) 96%, #000));
   --bar-scrim: linear-gradient(180deg, rgb(0 0 0 / 12%), rgb(0 0 0 / 50%) 30%, rgb(0 0 0 / 50%) 70%, rgb(0 0 0 / 12%));
   /* Chat has no bubbles in this look, but a dark plate keeps the lines readable on any footage. */
@@ -116,7 +114,6 @@ body.theme-neon {
   --surface: rgba(4, 6, 10, 0.88);
   --surface-border: var(--accent);
   --surface-boost: transparent;
-  --blur: 0px;
   --shadow: 0 0 18px rgb(var(--accent-rgb) / 45%);
   --fill-bg: color-mix(in srgb, var(--accent) 92%, #000);
   --fill-glow: 0 0 22px var(--accent), inset 0 0 12px rgb(255 255 255 / 20%);
@@ -131,7 +128,6 @@ body.theme-minimal {
   --surface: rgba(255, 255, 255, 0.04);
   --surface-border: transparent;
   --surface-boost: rgb(0 0 0 / 66%);
-  --blur: 0px;
   --shadow: 0 0 0 0 transparent;
   --fill-bg: color-mix(in srgb, var(--accent) 62%, #000);
   --fill-glow: none;
@@ -168,7 +164,6 @@ body.theme-terminal {
   --surface: rgba(6, 12, 8, 0.97);
   --surface-border: rgb(var(--accent-rgb) / 60%);
   --surface-boost: transparent;
-  --blur: 0px;
   --shadow: 0 0 0 0 transparent;
   --fill-bg: repeating-linear-gradient(90deg, rgb(var(--accent-rgb) / 36%) 0 8px, rgb(var(--accent-rgb) / 16%) 8px 11px);
   --fill-glow: none;
@@ -188,7 +183,7 @@ body.theme-terminal .ko-fill::after { display: none; }
 body.theme-terminal .ko-bar,
 body.theme-terminal .ko-panel,
 body.theme-terminal .ko-alert,
-body.theme-terminal .ko-msg { border-width: 1px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.theme-terminal .ko-msg { border-width: 1px; }
 
 /* Aurora: navy glass and a teal-to-violet fill, with a light sweep that runs across the fill. */
 body.theme-aurora {
@@ -315,7 +310,6 @@ body.theme-paper {
   --surface: #fbf6ea;
   --surface-border: rgb(92 64 38 / 22%);
   --surface-boost: transparent;
-  --blur: 0px;
   --shadow: 0 1px 2px rgb(90 60 30 / 12%), 0 6px 18px rgb(90 60 30 / 12%);
   /* Light enough that the dark text keeps 4.5:1 even on violet and red. */
   --fill-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 36%, #fff), color-mix(in srgb, var(--accent) 60%, #fff));
@@ -330,12 +324,7 @@ body.theme-paper {
   --msg-text: #2b2118;
   --msg-shadow: 0 1px 2px rgb(90 60 30 / 12%), 0 4px 12px rgb(90 60 30 / 10%);
 }
-body.theme-paper .ko-bar,
-body.theme-paper .ko-panel,
-body.theme-paper .ko-alert,
-body.theme-paper .ko-msg { backdrop-filter: none; -webkit-backdrop-filter: none; }
-/* Isolation keeps the multiply blend inside the bar, so it blends with the cream and not the page behind. */
-body.theme-paper .ko-bar { isolation: isolate; }
+/* The bar isolates its layers, so the fill blends with the cream and not with the page behind. */
 body.theme-paper .ko-fill { mix-blend-mode: multiply; }
 body.theme-paper .ko-fill::after { display: none; }
 /* Light surfaces: darken the name colour (Kick colours or the accent) so it stays readable. */
@@ -350,7 +339,6 @@ body.theme-retro {
   --surface: #0d0d1a;
   --surface-border: var(--accent);
   --surface-boost: transparent;
-  --blur: 0px;
   --shadow: 4px 4px 0 #000;
   --fill-bg: radial-gradient(circle, rgb(0 0 0 / 35%) 1.2px, transparent 1.6px) 0 0 / 6px 6px,
     linear-gradient(color-mix(in srgb, var(--accent) 66%, #000), color-mix(in srgb, var(--accent) 66%, #000));
@@ -364,7 +352,7 @@ body.theme-retro {
 body.theme-retro .ko-bar,
 body.theme-retro .ko-panel,
 body.theme-retro .ko-alert,
-body.theme-retro .ko-msg { border-width: 2px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.theme-retro .ko-msg { border-width: 2px; }
 body.theme-retro .ko-chip,
 body.theme-retro .ko-badge { border-radius: 0; }
 body.theme-retro .ko-fill::after { display: none; }
@@ -393,18 +381,6 @@ body.motion-low *::before,
 body.motion-low *::after { transition-duration: .25s !important; }
 body.motion-low .ko-fill,
 body.motion-low .cd-fill { transition: none !important; }
-
-/* Without the blur the scrims carry the contrast alone. */
-body.motion-low .ko-bar,
-body.motion-low .ko-panel,
-body.motion-low .ko-alert,
-body.motion-low .ko-msg,
-body.motion-off .ko-bar,
-body.motion-off .ko-panel,
-body.motion-off .ko-alert,
-body.motion-off .ko-msg,
-body.motion-low .ko-list,
-body.motion-off .ko-list { backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* Studio preview reload after an edit (?sessiz=1, set by kick-core): open in the final state, no intro. */
 html.ko-quiet body { --ko-dur-in: 0s; --ko-dur-fill: 0s; --ko-rise: 0px; }
@@ -436,7 +412,8 @@ html.ko-quiet .cd-fill { transition: none; }
   border-radius: var(--r-bar);
   background: linear-gradient(var(--surface-boost), var(--surface-boost)), var(--surface);
   border: 1px solid var(--surface-border);
-  backdrop-filter: blur(var(--blur)) saturate(140%); -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+  /* No backdrop-filter: OBS draws this page on its own, so there is never anything behind it to blur. */
+  isolation: isolate;
   box-shadow: var(--shadow);
   transition: border-color .4s ease, box-shadow .4s ease;
   /* backwards, not both: a forwards fill would pin the compositor layer for good. */
@@ -526,7 +503,7 @@ html.ko-quiet .cd-fill { transition: none; }
 .ko-chip.is-neg { background: #b91c1c; color: #fff; }
 /* One-time entrance on page load. The bump keeps the entrance name in its list, so adding or
    removing .ko-bump never restarts the entrance. */
-@keyframes ko-rise-in { from { opacity: 0; transform: translateY(var(--ko-rise)); } to { opacity: 1; transform: none; } }
+@keyframes ko-rise-in { from { opacity: 0; transform: translateY(var(--ko-rise)); } to { transform: none; } }
 .ko-bump { animation: ko-rise-in var(--ko-dur-in) var(--ko-ease) backwards, ko-bump .5s ease-out; }
 @keyframes ko-bump { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
 
@@ -535,7 +512,7 @@ html.ko-quiet .cd-fill { transition: none; }
   display: inline-flex; align-items: center; gap: 16px; padding: 11px 17px; border-radius: var(--r-card);
   background: linear-gradient(var(--surface-boost), var(--surface-boost)), var(--surface);
   border: 1px solid var(--surface-border);
-  backdrop-filter: blur(var(--blur)) saturate(140%); -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+  isolation: isolate;
   box-shadow: var(--shadow);
   opacity: 1; transform: translateY(0);
   transition: opacity var(--ko-dur-in) var(--ko-ease), transform var(--ko-dur-in) var(--ko-ease);
@@ -634,7 +611,7 @@ body.chat-row .ko-msg.is-emote-only .ko-emote { height: 1.8em; }
   padding: 14px 24px 14px 16px; border-radius: var(--r-card);
   background: linear-gradient(var(--surface-boost), var(--surface-boost)), var(--surface);
   border: 1px solid var(--surface-border);
-  backdrop-filter: blur(var(--blur)) saturate(140%); -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+  isolation: isolate;
   box-shadow: var(--shadow);
   animation: ko-alert-in var(--ko-dur-in) var(--ko-ease-out) backwards;
 }
@@ -683,7 +660,7 @@ body.theme-retro .ko-alert-icon { border-radius: 0; }
   border-radius: min(var(--r-card), 22px);
   background: linear-gradient(var(--surface-boost), var(--surface-boost)), var(--surface);
   border: 1px solid var(--surface-border);
-  backdrop-filter: blur(var(--blur)) saturate(140%); -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+  isolation: isolate;
   box-shadow: var(--shadow);
   animation: ko-rise-in var(--ko-dur-in) var(--ko-ease) backwards;
 }
