@@ -250,7 +250,7 @@
       "f.ozelCss": "CSS personalizado (todos os overlays)",
       "h.ozelCss": "Até 2000 caracteres, aplicados sobre o tema. Regras que carregam arquivos ou fontes de outro lugar (url(), @import, @font-face, image-set) e barras invertidas não são aceitas; esse valor é ignorado por completo.",
       "f.sohbetYatay": "Chat horizontal (uma linha)",
-      "h.sohbetYatay": "As mensagens ficam lado a lado, formando uma faixa na borda da tela, com a mais nova à direita. Tamanho da fonte, ex.: 1280 × 80.",
+      "h.sohbetYatay": "As mensagens ficam lado a lado, formando uma faixa na borda da tela, com a mais nova à direita. A prévia e a coleção de cenas do OBS usam 1280 × 80; se a fonte já estiver no OBS, ajuste o tamanho dela para esse valor.",
       "g.relay.for": "chat ao vivo e ponte de alertas",
       "f.relayAdresi": "Endereço do relay",
       "h.relayAdresi": "Altere só se você roda o relay em outro endereço. Se for diferente do padrão, ele é gravado no AYARLAR.js. Só https, ou http em 127.0.0.1 / localhost, é aceito.",

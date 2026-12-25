@@ -340,6 +340,27 @@ async function testStudio() {
     s.set('stil', 'retro');
     eq(s.link('chat'), 'http://127.0.0.1:8790/chat.html', 'chat link');
   });
+
+  await check('studio: horizontal chat is previewed and exported as a strip', async () => {
+    const s = await openStudio();
+    const chatItem = () => {
+      const c = JSON.parse(s.download('obsIndir'));
+      const src = c.sources.find((x) => /chat\.html/.test((x.settings.url || '')));
+      const at = c.sources[0].settings.items.find((i) => i.source_uuid === src.uuid).pos;
+      return [src.settings.width, src.settings.height, at.x, at.y];
+    };
+    const card = () => s.doc.querySelector('[data-card="chat"]').querySelector('.st-card-size').textContent;
+    s.$('tab-chat').click();
+    eq(s.$('onizleme').getAttribute('width') + ' ' + s.$('onizleme').getAttribute('height'), '460 760', 'vertical preview');
+    eq([card(), chatItem()], ['460 × 760', [460, 760, 1420, 150]], 'vertical card and export');
+    s.set('sohbetYatay', true);
+    await s.clock.advance(1000);
+    eq(s.$('onizleme').getAttribute('width') + ' ' + s.$('onizleme').getAttribute('height'), '1280 80', 'preview');
+    eq(s.$('pv-boyut').textContent, '1280 × 80', 'preview size chip');
+    const [w, h, x, y] = chatItem();
+    eq([card(), w, h], ['1280 × 80', 1280, 80], 'card and export');
+    ok(x >= 0 && y >= 0 && x + w <= 1920 && y + h <= 1080, 'the strip fits the canvas');
+  });
 }
 
 module.exports = { testStudio };

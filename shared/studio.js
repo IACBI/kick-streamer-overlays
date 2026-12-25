@@ -37,6 +37,7 @@
   // The overlays: file, OBS size, the settings each one reads (besides the common look keys),
   // the settings group that opens when it is previewed, whether it needs a channel name, and whether
   // it can show real Kick data (data) at all: countdown and ticker have none, chat only through the relay.
+  // strip: the size, and the place on the OBS canvas, of horizontal chat (sohbetYatay).
   var COMMON = ['kanal', 'stil', 'sekil', 'yaziTipi', 'dil', 'animasyon', 'renk', 'ozelCss'];
   var OVERLAYS = [
     { id: 'follower', file: 'follower-bar.html', w: 520, h: 90, group: 'g-goals', needsChannel: true, data: true, keys: ['takipciHedefi', 'takipciYedek', 'yuzdeGoster', 'yenilemeSn', 'hedefKutlama', 'hedefArtis', 'hataNotu'] },
@@ -45,7 +46,7 @@
     { id: 'info', file: 'info-panel.html', w: 300, h: 80, group: 'g-goals', needsChannel: true, data: true, keys: ['yenilemeSn', 'bilgiBaslik', 'hataNotu'] },
     { id: 'countdown', file: 'countdown.html', w: 520, h: 190, group: 'g-countdown', needsChannel: false, keys: ['geriSayimDk', 'geriSayimSaat', 'geriSayimBaslik', 'hataNotu'] },
     { id: 'ticker', file: 'ticker.html', w: 760, h: 80, group: 'g-ticker', needsChannel: false, keys: ['duyuruMetinleri', 'duyuruSn', 'hataNotu'] },
-    { id: 'chat', file: 'chat.html', w: 460, h: 760, group: 'g-chat', needsChannel: true, sampleOnly: true, keys: ['sohbetMaksMesaj', 'yayinciYazisi', 'sohbetKomutGizle', 'sohbetGizliKullanicilar', 'sohbetSilinmeSn', 'sohbetYatay', 'hataNotu'] },
+    { id: 'chat', file: 'chat.html', w: 460, h: 760, strip: { w: 1280, h: 80, x: 600, y: 890 }, group: 'g-chat', needsChannel: true, sampleOnly: true, keys: ['sohbetMaksMesaj', 'yayinciYazisi', 'sohbetKomutGizle', 'sohbetGizliKullanicilar', 'sohbetSilinmeSn', 'sohbetYatay', 'hataNotu'] },
     { id: 'alerts', file: 'alerts.html', w: 640, h: 200, group: 'g-alerts', needsChannel: true, sampleOnly: true, keys: ['uyariSn', 'uyariTakip', 'uyariAbone', 'uyariHediye', 'uyariKicks', 'uyariOdul', 'uyariSes', 'uyariSesSeviye', 'uyariOdulGizle', 'uyariTts', 'uyariTtsUzunluk', 'uyariTtsYasak', 'hataNotu'] },
     { id: 'events', file: 'events.html', w: 420, h: 400, group: 'g-stats', needsChannel: true, sampleOnly: true, keys: ['olaySayisi', 'hataNotu'] },
     { id: 'leaderboard', file: 'leaderboard.html', w: 380, h: 400, group: 'g-stats', needsChannel: true, sampleOnly: true, keys: ['liderTur', 'liderSayisi', 'hataNotu'] },
@@ -227,6 +228,10 @@
     return K.normalizeLocal({ relayAdresi: v }).relayAdresi;
   }
 
+  // The overlay's OBS source size with these settings.
+  function sizeOf(o, s) { return o.strip && s.sohbetYatay ? o.strip : o; }
+  function sizeText(size) { return size.w + ' × ' + size.h; }
+
   function overlayById(id) {
     for (var i = 0; i < OVERLAYS.length; i++) if (OVERLAYS[i].id === id) return OVERLAYS[i];
     return OVERLAYS[0];
@@ -406,7 +411,6 @@
       if (g && !g.open) g.open = true;
     }
     renderFrame();
-    fitPreview();
     saveUi();
   }
 
@@ -427,7 +431,7 @@
 
   // Editing always previews sample data (onizleme=1); real data only after the "Live data" click.
   // Public settings only in the URL. The frame is touched only when its URL really changes.
-  var frameUrl = '', frameFile = '', frameMotion = '';
+  var frameUrl = '', frameFile = '', frameMotion = '', frameSize = OVERLAYS[0];
   function renderFrame() {
     var o = overlayById(activeId);
     var s = currentSettings();
@@ -441,11 +445,13 @@
       frame.setAttribute('src', calm ? url + '&sessiz=1' : url);
       frameUrl = url; frameFile = o.file; frameMotion = s.animasyon;
     }
-    frame.setAttribute('width', String(o.w));
-    frame.setAttribute('height', String(o.h));
+    frameSize = sizeOf(o, s);
+    frame.setAttribute('width', String(frameSize.w));
+    frame.setAttribute('height', String(frameSize.h));
+    fitPreview();
     frame.setAttribute('title', t('ov.' + o.id));
     $('pv-ac').setAttribute('href', url);
-    $('pv-boyut').textContent = o.w + ' × ' + o.h;
+    $('pv-boyut').textContent = sizeText(frameSize);
     var chip = $('pv-veri');
     chip.hidden = !o.data && !o.sampleOnly;
     chip.textContent = live ? t('pv.live') : t('pv.sample');
@@ -468,7 +474,7 @@
 
   // Scales the frame to fit the stage in width and height. It keeps its real OBS size inside.
   function fitPreview() {
-    var o = overlayById(activeId);
+    var o = frameSize;
     var availW = stage.clientWidth - 24;
     var compact = window.innerWidth < 1000;
     var maxH = compact ? Math.max(90, window.innerHeight * 0.2) : Math.max(180, window.innerHeight * 0.62);
@@ -495,7 +501,7 @@
       name.className = 'st-card-name';
       var size = document.createElement('span');
       size.className = 'st-card-size';
-      size.textContent = o.w + ' × ' + o.h;
+      size.textContent = sizeText(o);
       // Short chip here; the full explanation sits once above the cards (#kanal-uyari).
       var warn = document.createElement('span');
       warn.className = 'st-card-warn';
@@ -551,6 +557,7 @@
       var input = card.querySelector('[data-url]');
       var url = overlayUrl(o, s);
       if (input.value !== url) input.value = url;
+      card.querySelector('.st-card-size').textContent = sizeText(sizeOf(o, s));
       card.querySelector('.st-card-warn').hidden = !(o.needsChannel && !s.kanal);
     });
     $('kanal-uyari').hidden = !!s.kanal;
@@ -716,8 +723,9 @@
       name: 'Kick Overlay Pack',
       scene: t('obs.scene'),
       items: OVERLAYS.map(function (o) {
-        var at = OBS_LAYOUT[o.id];
-        return { name: 'Kick · ' + t('ov.' + o.id), url: overlayUrl(o, s), width: o.w, height: o.h,
+        var size = sizeOf(o, s);
+        var at = size === o ? OBS_LAYOUT[o.id] : size;
+        return { name: 'Kick · ' + t('ov.' + o.id), url: overlayUrl(o, s), width: size.w, height: size.h,
           x: at.x, y: at.y, visible: !at.hidden, audio: o.id === 'alerts' };
       })
     });

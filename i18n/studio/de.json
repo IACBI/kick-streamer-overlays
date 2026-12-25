@@ -248,7 +248,7 @@
     "f.ozelCss": "Eigenes CSS (alle Overlays)",
     "h.ozelCss": "Bis zu 2000 Zeichen. Sie werden über das Design angewendet. Regeln, die Dateien oder Schriften von anderswo laden (url(), @import, @font-face, image-set), und Backslashes werden nicht akzeptiert; ein solcher Wert wird komplett ignoriert.",
     "f.sohbetYatay": "Horizontaler Chat (eine Zeile)",
-    "h.sohbetYatay": "Nachrichten reihen sich nebeneinander zu einem Streifen am Bildschirmrand, die neueste rechts. Quellgröße z. B. 1280 × 80.",
+    "h.sohbetYatay": "Nachrichten reihen sich nebeneinander zu einem Streifen am Bildschirmrand, die neueste rechts. Vorschau und OBS-Szenensammlung verwenden 1280 × 80; wenn die Quelle schon in OBS ist, stelle dort diese Größe ein.",
     "g.relay.for": "Live-Chat und Alert-Brücke",
     "f.relayAdresi": "Relay-Adresse",
     "h.relayAdresi": "Nur ändern, wenn du das Relay unter einer anderen Adresse betreibst. Weicht sie vom Standard ab, wird sie in AYARLAR.js geschrieben. Akzeptiert wird nur https oder http auf 127.0.0.1 / localhost.",

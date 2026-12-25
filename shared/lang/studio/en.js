@@ -250,7 +250,7 @@
       "f.ozelCss": "Custom CSS (all overlays)",
       "h.ozelCss": "Up to 2000 characters, applied over the theme. Rules that load files or fonts from elsewhere (url(), @import, @font-face, image-set) and backslashes are not accepted; such a value is ignored as a whole.",
       "f.sohbetYatay": "Horizontal chat (one row)",
-      "h.sohbetYatay": "Messages line up side by side for a strip along the screen edge, newest on the right. Source size e.g. 1280 × 80.",
+      "h.sohbetYatay": "Messages line up side by side for a strip along the screen edge, newest on the right. The preview and the OBS scene collection use 1280 × 80; if the source is already in OBS, set its size to that.",
       "g.relay.for": "live chat and alert bridge",
       "f.relayAdresi": "Relay address",
       "h.relayAdresi": "Change it only if you run the relay at a different address. If it differs from the default it is written to AYARLAR.js. Only https, or http on 127.0.0.1 / localhost, is accepted.",

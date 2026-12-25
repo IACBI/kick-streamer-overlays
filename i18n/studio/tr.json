@@ -248,7 +248,7 @@
     "f.ozelCss": "Özel CSS (tüm overlay’ler)",
     "h.ozelCss": "En çok 2000 karakter; temanın üzerine uygulanır. Dışarıdan dosya ya da yazı tipi yükleyen kurallar (url(), @import, @font-face, image-set) ve ters eğik çizgi kabul edilmez; böyle bir değer tümüyle yok sayılır.",
     "f.sohbetYatay": "Yatay sohbet (tek satır)",
-    "h.sohbetYatay": "Mesajlar ekranın kenarındaki bir şerit için yan yana dizilir; en yenisi sağda. Kaynak boyutu örneğin 1280 × 80.",
+    "h.sohbetYatay": "Mesajlar ekranın kenarındaki bir şerit için yan yana dizilir; en yenisi sağda. Önizleme ve OBS sahne koleksiyonu 1280 × 80 kullanır; kaynak OBS’de zaten ekliyse boyutunu buna göre değiştir.",
     "g.relay.for": "canlı sohbet ve bildirim relay’i",
     "f.relayAdresi": "Relay adresi",
     "h.relayAdresi": "Yalnızca relay’i farklı bir adreste çalıştırıyorsan değiştir. Varsayılan dışındaysa AYARLAR.js dosyasına yazılır. Yalnızca https ya da 127.0.0.1 / localhost üzerinden http kabul edilir.",
