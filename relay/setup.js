@@ -48,10 +48,8 @@ const channelOf = (pub) => normalizeSlug(pub && (pub.kanal !== undefined ? pub.k
 function saveChannel(root, slug) {
   const file = path.join(root, PUBLIC_FILE);
   let text = '', current;
-  try {
-    if (fs.existsSync(file)) text = fs.readFileSync(file, 'utf8');
-    current = evalSetting(text, 'KICK_OVERLAY_AYARLAR', file) || {};
-  } catch (e) { return false; }
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') return false; }
+  try { current = evalSetting(text, 'KICK_OVERLAY_AYARLAR', file) || {}; } catch (e) { return false; }
   for (const line of CHANNEL_LINES) {
     const next = text.replace(line, (m, head) => `${head}"${slug}"`);
     // The line may sit in a comment, so what the changed file really says is checked before it is written.

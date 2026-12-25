@@ -43,9 +43,10 @@ function readSetting(file, key) {
 // Why a settings file could not be read. An error message can quote the file ("abc123 is not defined" for a secret
 // typed without quotes), so for the private file only the kind of error and its line are given.
 function readProblem(file, e) {
-  const m = new RegExp(file.replace(/\./g, '\\.') + ':(\\d+)').exec(String(e.stack));
+  const stack = String(e.stack), at = stack.indexOf(`${file}:`);
+  const line = at < 0 ? 0 : parseInt(stack.slice(at + file.length + 1), 10);
   const what = file === 'AYARLAR.local.js' ? e.name || 'error' : e.message;
-  return `${file} could not be read (${what}${m ? `, line ${m[1]}` : ''})`;
+  return `${file} could not be read (${what}${line ? `, line ${line}` : ''})`;
 }
 
 // Same normalization as the overlay's channel setting, so both sides agree on the slug.
