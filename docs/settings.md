@@ -1,6 +1,6 @@
 # Settings
 
-Every setting lives in `AYARLAR.js`, and the studio writes the same settings into the links it gives you. A link overrides `AYARLAR.js`. An invalid value falls back to its default, and numbers are limited to their range. Yes/no settings accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`. The studio writes the English names. The Turkish names, the pack's original ones, work everywhere too; if a file or link gives both, the Turkish one wins.
+Every setting lives in `AYARLAR.js`, and the studio writes the same settings into the links it gives you. A link overrides `AYARLAR.js`, and it leaves out every value that is already the same in the `AYARLAR.js` next to the studio, so keep that file and the one your overlays read the same. An invalid value falls back to its default, and numbers are limited to their range. Yes/no settings accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`. The studio writes the English names. The Turkish names, the pack's original ones, work everywhere too; if a file or link gives both, the Turkish one wins.
 
 | Setting | Turkish name | Values | Default |
 |---|---|---|---|
@@ -29,7 +29,7 @@ Every setting lives in `AYARLAR.js`, and the studio writes the same settings int
 | `chatFadeSeconds` | `sohbetSilinmeSn` | Seconds before a chat message fades out (0–600). `0` keeps it until newer messages push it out | `0` |
 | `chatHorizontal` | `sohbetYatay` | Chat in one horizontal row, newest on the right, for a strip such as a 1280 × 80 source | `false` |
 | `countdownMinutes` | `geriSayimDk` | Countdown length in minutes (1–720) | `5` |
-| `countdownTime` | `geriSayimSaat` | Countdown target as a 24-hour clock time, `HH:MM` (e.g. `20:30`). Overrides `geriSayimDk`; if the time has already passed today, it counts to tomorrow | *(empty)* |
+| `countdownTime` | `geriSayimSaat` | Countdown target as a 24-hour clock time, `HH:MM` (e.g. `20:30`). Overrides `countdownMinutes`; if the time has already passed today, it counts to tomorrow | *(empty)* |
 | `countdownTitle` | `geriSayimBaslik` | Countdown title. Empty shows "Starting soon" in your label language | *(empty)* |
 | `announcements` | `duyuruMetinleri` | Announcement lines separated by `\|`, up to 12, e.g. `Follow for more \| !discord \| New video every Friday` | *(empty)* |
 | `announcementSeconds` | `duyuruSn` | Seconds each announcement stays (3–60) | `6` |
@@ -57,7 +57,7 @@ Settings that are only for the local machine. They are never read from a link:
 | Key | Where | Default | Purpose |
 |---|---|---|---|
 | `kickClientId`, `kickClientSecret` | `AYARLAR.local.js` | *(empty)* | Kick app credentials for the subscriber bars. The relay reads them too. |
-| `relayAddress` (`relayAdresi`) | `AYARLAR.js` | `http://127.0.0.1:8790` | Address of the relay's overlay port. Only `https`, or `http` on `127.0.0.1` or `localhost`, is accepted. |
+| `relayAddress` (`relayAdresi`) | `AYARLAR.js` | `http://127.0.0.1:8790` | Address of the relay's overlay port. Only `https`, or `http` on `127.0.0.1` or `localhost`, is accepted. The studio's **Import JSON** takes it from a file only when it is `http` on this computer or the studio's own address; type any other address by hand. |
 | `apiBase`, `tokenBase` | `AYARLAR.js` | `https://api.kick.com`, `https://id.kick.com` | Kick API addresses used by the subscriber bars. Leave them alone unless you test against a mirror. |
 
 **Upgrading from 2.2.x.** `AYARLAR.local.js` is now loaded only by `subscriber-bar.html` and `combined-bar.html`. If you set `relayAdresi` in that file, move it to `AYARLAR.js`. The relay still reads the credentials from `AYARLAR.local.js`.

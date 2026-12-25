@@ -31,6 +31,9 @@ window.KICK_OVERLAY_AYARLAR = {
   // Accent color (hex). Used by every theme except pastel's fills.
   accent: "#53fc18",
 
+  // Custom CSS for every overlay, up to 2000 characters. url(), @import, @font-face, image-set and backslashes are not accepted
+  customCss: "",
+
   // Label shown next to YOUR name in chat
   streamerLabel: "Streamer",
 
@@ -54,6 +57,9 @@ window.KICK_OVERLAY_AYARLAR = {
   // Goal bars: pulse at 25 / 50 / 75 % and mark the bar when the goal is reached
   goalCelebration: true,
 
+  // Goal auto-step: a goal that is reached rises by this much (follower, subscriber and Kicks bars). 0 = off
+  goalStep: 0,
+
   // Show the small error / status note on screen (e.g. "Kick unreachable"). Hide it for a clean stream
   statusNote: true,
 
@@ -74,6 +80,9 @@ window.KICK_OVERLAY_AYARLAR = {
 
   // Fade chat messages out after this many seconds. 0 = they stay until pushed out (0–600)
   chatFadeSeconds: 0,
+
+  // Chat in one horizontal row, for a strip along the screen edge (e.g. a 1280 x 80 source)
+  chatHorizontal: false,
 
   // Countdown (countdown.html): minutes to count down from when the page loads
   countdownMinutes: 5,
@@ -102,11 +111,33 @@ window.KICK_OVERLAY_AYARLAR = {
   alertKicks: true,
   // Channel point rewards (needs the "Read Channel points rewards" scope in your Kick app)
   alertRewards: true,
+  // Reward names that never show an alert, separated by |  (not case-sensitive). Example: "Hydrate | Posture check"
+  alertRewardsHidden: "",
 
   // Play a short sound with each alert, and its volume (0–100).
   // A file in alerts/ (follow.mp3, sub.mp3, gift.mp3, kicks.mp3, reward.mp3) replaces the built-in sound; see alerts/OKU-README.txt.
   alertSound: true,
   alertVolume: 60,
+
+  // Read Kicks and reward messages aloud, up to this many characters each (20–200).
+  // The voice plays on the computer's default output, not through the OBS source
+  alertTts: false,
+  alertTtsMaxLength: 120,
+  // Words that stop a message from being read, separated by commas (not case-sensitive)
+  alertTtsBlockedWords: "",
+
+  // Recent events (events.html): how many events to show (3–10)
+  eventsCount: 5,
+
+  // Leaderboard (leaderboard.html): gift = top gifters | kicks = top Kicks senders, and how many people (3–10)
+  leaderboardType: "gift",
+  leaderboardCount: 5,
+
+  // Kicks goal bar (kicks-bar.html): Kicks to reach this stream
+  kicksGoal: 1000,
+
+  // Sub train (sub-train.html): seconds a new subscription has to keep the train going (30–600)
+  subTrainSeconds: 120,
 
   // Only needed if you changed the relay's port (see relay/). Default: "http://127.0.0.1:8790"
   // The relay's access key is read from AYARLAR.relay.js automatically; nothing to set here.

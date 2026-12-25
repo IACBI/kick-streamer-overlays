@@ -106,6 +106,9 @@ h1 { font-size: 21px; font-weight: 800; letter-spacing: -0.015em; }
 .st-langs button:hover { color: var(--st-text); }
 .st-langs button[aria-pressed="true"] { background: var(--st-primary); color: var(--st-on-primary); }
 
+/* The new-version notice lines up with the 1240 px the top bar and the cards leave between their paddings. */
+header > .st-update { width: calc(100% - 40px); max-width: 1240px; margin: 16px auto 0; }
+
 /* ---- How it works strip ---- */
 .st-how {
   max-width: 1280px; margin: 18px auto 0; padding: 0 20px; display: grid; gap: 10px;
@@ -169,6 +172,8 @@ details.st-group > summary small { font-weight: 500; color: var(--st-muted); fon
 .st-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .st-field + .st-field { margin-top: 14px; }
 .st-grid > .st-field { margin-top: 0; }
+/* The font select ends the look grid. In one column it needs the fieldsets' bottom margin to clear the next field. */
+.st-grid > fieldset + .st-field:last-child { margin-bottom: 16px; }
 .st-wide { grid-column: 1 / -1; }
 .st-label { font-size: 14px; font-weight: 600; }
 .st-hint { font-size: 13px; color: var(--st-muted); }
@@ -195,7 +200,7 @@ fieldset { min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .st-checks { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
 .st-check { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; }
-.st-check input { width: 18px; height: 18px; accent-color: var(--st-primary); margin: 0; }
+.st-check input { flex: 0 0 auto; width: 18px; height: 18px; accent-color: var(--st-primary); margin: 0; }
 
 /* ---- Choice cards and segmented options (native radios, visually hidden) ---- */
 .st-themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -368,7 +373,6 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .st-notes { margin: 0; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
 .st-notes dt { font-weight: 700; }
 .st-notes dd { margin: 2px 0 0; color: var(--st-muted); }
-h3.st-sub { font-size: 14px; font-weight: 700; color: var(--st-muted); margin: 16px 0 8px; }
 
 /* ---- Toast and footer ---- */
 .st-toast {
@@ -393,6 +397,14 @@ h3.st-sub { font-size: 14px; font-weight: 700; color: var(--st-muted); margin: 1
   .st-tabs { padding-bottom: 8px; }
   .st-stage { min-height: 96px; padding: 8px; }
 }
+/* What the keyboard focus scrolls to must stop below the pinned preview; studio.js keeps --st-pin at its height. */
+@media (max-width: 999px) and (min-height: 560px) {
+  html { scroll-padding-top: calc(var(--st-pin, 0px) + 12px); }
+}
+/* A short window (a phone on its side) has no room for a pinned preview: it scrolls with the page. */
+@media (max-width: 999px) and (max-height: 559.98px) {
+  .st-preview { position: static; }
+}
 @media (max-width: 1199px) {
   .st-themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .st-themes > .st-opt:last-child:nth-child(n) { grid-column: auto; }
@@ -404,6 +416,7 @@ h3.st-sub { font-size: 14px; font-weight: 700; color: var(--st-muted); margin: 1
 }
 @media (max-width: 560px) {
   .st-top, .st-how, .st-layout, .st-foot { padding-left: 14px; padding-right: 14px; }
+  header > .st-update { width: calc(100% - 28px); }
   .st-section { padding: 16px; }
   .st-themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .st-themes > .st-opt:last-child:nth-child(n) { grid-column: auto; }

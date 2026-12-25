@@ -16,6 +16,7 @@ const { testSettingsV23, testHelpersV23, testCreateGoalBar, testPoller } = requi
 const { testChatFeed, testRelayInfoAndChannel, testSubscriberRelayAndBaseline, testConnectRelayReconnect } = require('./unit/relay-client.test.js');
 const { testPageBars, testPageRelayFrames, testPageSleep, testPageAlerts, testDock, testPagePreviews } = require('./unit/page-behaviour.test.js');
 const { testThemesAndPages, testSyntax, testVersionSync, testSettingsDoc } = require('./unit/pages.test.js');
+const { testStudio } = require('./unit/studio.test.js');
 
 (async function main() {
   await testLangFiles();
@@ -46,6 +47,7 @@ const { testThemesAndPages, testSyntax, testVersionSync, testSettingsDoc } = req
   await testSyntax();
   await testVersionSync();
   await testSettingsDoc();
+  await testStudio();
 
   const total = counts.PASS + counts.FAIL;
   console.log('\nSummary: ' + counts.PASS + ' passed, ' + counts.FAIL + ' failed (' + total + ' checks)');

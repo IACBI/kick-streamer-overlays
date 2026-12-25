@@ -37,6 +37,7 @@
   // The overlays: file, OBS size, the settings each one reads (besides the common look keys),
   // the settings group that opens when it is previewed, whether it needs a channel name, and whether
   // it can show real Kick data (data) at all: countdown and ticker have none, chat only through the relay.
+  // strip: the size, and the place on the OBS canvas, of horizontal chat (sohbetYatay).
   var COMMON = ['kanal', 'stil', 'sekil', 'yaziTipi', 'dil', 'animasyon', 'renk', 'ozelCss'];
   var OVERLAYS = [
     { id: 'follower', file: 'follower-bar.html', w: 520, h: 90, group: 'g-goals', needsChannel: true, data: true, keys: ['takipciHedefi', 'takipciYedek', 'yuzdeGoster', 'yenilemeSn', 'hedefKutlama', 'hedefArtis', 'hataNotu'] },
@@ -45,7 +46,7 @@
     { id: 'info', file: 'info-panel.html', w: 300, h: 80, group: 'g-goals', needsChannel: true, data: true, keys: ['yenilemeSn', 'bilgiBaslik', 'hataNotu'] },
     { id: 'countdown', file: 'countdown.html', w: 520, h: 190, group: 'g-countdown', needsChannel: false, keys: ['geriSayimDk', 'geriSayimSaat', 'geriSayimBaslik', 'hataNotu'] },
     { id: 'ticker', file: 'ticker.html', w: 760, h: 80, group: 'g-ticker', needsChannel: false, keys: ['duyuruMetinleri', 'duyuruSn', 'hataNotu'] },
-    { id: 'chat', file: 'chat.html', w: 460, h: 760, group: 'g-chat', needsChannel: true, sampleOnly: true, keys: ['sohbetMaksMesaj', 'yayinciYazisi', 'sohbetKomutGizle', 'sohbetGizliKullanicilar', 'sohbetSilinmeSn', 'sohbetYatay', 'hataNotu'] },
+    { id: 'chat', file: 'chat.html', w: 460, h: 760, strip: { w: 1280, h: 80, x: 600, y: 890 }, group: 'g-chat', needsChannel: true, sampleOnly: true, keys: ['sohbetMaksMesaj', 'yayinciYazisi', 'sohbetKomutGizle', 'sohbetGizliKullanicilar', 'sohbetSilinmeSn', 'sohbetYatay', 'hataNotu'] },
     { id: 'alerts', file: 'alerts.html', w: 640, h: 200, group: 'g-alerts', needsChannel: true, sampleOnly: true, keys: ['uyariSn', 'uyariTakip', 'uyariAbone', 'uyariHediye', 'uyariKicks', 'uyariOdul', 'uyariSes', 'uyariSesSeviye', 'uyariOdulGizle', 'uyariTts', 'uyariTtsUzunluk', 'uyariTtsYasak', 'hataNotu'] },
     { id: 'events', file: 'events.html', w: 420, h: 400, group: 'g-stats', needsChannel: true, sampleOnly: true, keys: ['olaySayisi', 'hataNotu'] },
     { id: 'leaderboard', file: 'leaderboard.html', w: 380, h: 400, group: 'g-stats', needsChannel: true, sampleOnly: true, keys: ['liderTur', 'liderSayisi', 'hataNotu'] },
@@ -82,7 +83,7 @@
     { key: 'sohbetSilinmeSn', note: 'Chat messages fade out after this many seconds (0 = never, up to 600)' },
     { key: 'sohbetYatay', note: 'Chat in one horizontal row for a strip along the screen edge (e.g. a 1280 x 80 source)' },
     { key: 'geriSayimDk', note: 'Countdown (countdown.html): minutes to count down from when the page loads' },
-    { key: 'geriSayimSaat', note: 'Countdown target time as 24-hour local HH:MM (e.g. "21:30").\nWhen set it wins over geriSayimDk; a time that has passed today means tomorrow. Empty = use minutes' },
+    { key: 'geriSayimSaat', note: 'Countdown target time as 24-hour local HH:MM (e.g. "21:30").\nWhen set it wins over countdownMinutes; a time that has passed today means tomorrow. Empty = use minutes' },
     { key: 'geriSayimBaslik', note: 'Countdown title. Empty = "Starting soon" in your label language' },
     { key: 'duyuruMetinleri', note: 'Announcement bar (ticker.html): lines separated by |  (up to 12)\nExample: "Follow for more | !discord | New video every Friday"' },
     { key: 'duyuruSn', note: 'Seconds each announcement stays on screen (3–60)' },
@@ -131,6 +132,7 @@
   var frame = $('onizleme');
   var stage = $('sahne');
   var fit = $('sigdir');
+  var preview = document.querySelector('.st-preview');
   var activeId = 'follower';
   var background = 'checker';
   var live = false; // the preview shows real Kick data only after an explicit click; every edit session starts on sample data
@@ -142,6 +144,9 @@
   var REMOTE = SELF && typeof K.relayRemote === 'function' && K.relayRemote();
   var KEY_STORE = 'kickRelayKey';
   var KEY_FORMAT = /^[A-Za-z0-9_-]{32,128}$/;
+  // What an overlay gets when its link leaves a setting out: the AYARLAR.js next to the studio, which studio.html loads
+  // for this alone. The form never starts from it. Pages the relay serves have bare links and follow the saved file.
+  var LINK_BASE = K.normalize(SELF ? {} : window.KICK_OVERLAY_AYARLAR);
   var savedJson = null;   // the settings the relay holds, for the unsaved-changes note
   // Links and settings files use the English setting names; the Turkish ones keep working everywhere.
   var EN_NAME = {};
@@ -153,6 +158,18 @@
   function say(el, kind, text) {
     el.textContent = text;
     el.className = 'st-status' + (kind ? ' is-' + kind : '');
+  }
+
+  // Disables buttons while a request runs and returns the function that enables them again. Disabling drops the
+  // keyboard focus, so the button that had it gets it back, unless the user has moved on.
+  function hold(btns) {
+    var had = btns.indexOf(document.activeElement);
+    btns.forEach(function (b) { b.disabled = true; });
+    return function () {
+      btns.forEach(function (b) { b.disabled = false; });
+      var now = document.activeElement;
+      if (had >= 0 && (!now || now === document.body)) btns[had].focus({ preventScroll: true });
+    };
   }
 
   var toastTimer = 0;
@@ -195,6 +212,24 @@
     $('renkMetin').value = s.renk;
   }
 
+  // Custom CSS the overlays refuse: K.normalize turns it into an empty value. A lone comment is not refused, only empty.
+  function cssRefused(raw) {
+    return typeof raw === 'string' && raw.replace(/\/\*[\s\S]*?\*\//g, '').trim() !== '' && K.normalize({ ozelCss: raw }).ozelCss === '';
+  }
+
+  function timeRefused(raw) {
+    return typeof raw === 'string' && raw.trim() !== '' && K.normalize({ geriSayimSaat: raw }).geriSayimSaat === '';
+  }
+
+  // Writes settings back normalized, so the form shows what is used. Refused custom CSS and a refused target time keep
+  // their text, next to the warning that explains it, until the user fixes or clears them.
+  function writeBack(raw) {
+    var s = K.normalize(raw);
+    writeForm(s);
+    if (cssRefused(raw.ozelCss)) form.elements.namedItem('ozelCss').value = raw.ozelCss;
+    if (timeRefused(raw.geriSayimSaat)) form.elements.namedItem('geriSayimSaat').value = raw.geriSayimSaat;
+  }
+
   // Only what that overlay reads, so edits to other overlays' settings never reload the frame.
   function previewQuery(o, s, sample) {
     var q = new URLSearchParams();
@@ -205,25 +240,33 @@
     return q.toString();
   }
 
-  function relayValue() {
-    var v = relayEl.value.trim();
-    if (SELF && !v) return window.location.origin;
-    return K.normalizeLocal({ relayAdresi: v }).relayAdresi;
+  // A relay address the core accepts, normalized; '' for the rest, which it would silently turn into the default.
+  function acceptedRelay(v) {
+    var used = K.normalizeLocal({ relayAdresi: v }).relayAdresi;
+    return used === String(v).trim().replace(/\/+$/, '') ? used : '';
   }
+
+  function relayValue() {
+    return acceptedRelay(relayEl.value) || (SELF ? window.location.origin : RELAY_DEFAULT);
+  }
+
+  // The overlay's OBS source size with these settings.
+  function sizeOf(o, s) { return o.strip && s.sohbetYatay ? o.strip : o; }
+  function sizeText(size) { return size.w + ' × ' + size.h; }
 
   function overlayById(id) {
     for (var i = 0; i < OVERLAYS.length; i++) if (OVERLAYS[i].id === id) return OVERLAYS[i];
     return OVERLAYS[0];
   }
 
-  // The link for OBS: only the settings that overlay reads, and only those that differ from the defaults.
+  // The link for OBS: only the settings that overlay reads, and only those that differ from
+  // what the overlay would read from AYARLAR.js, so it always looks like the preview.
   function overlayUrl(o, s) {
     // Served by the relay, a page reads the saved AYARLAR.js, so its link never has to change.
     if (SELF) return REMOTE ? K.relayUrl(new URL(o.file, window.location.href).href) : new URL(o.file, window.location.href).href;
-    var defaults = K.normalize({});
     var q = new URLSearchParams();
     COMMON.concat(o.keys).forEach(function (key) {
-      if (s[key] !== defaults[key]) q.set(enName(key), String(s[key]));
+      if (s[key] !== LINK_BASE[key]) q.set(enName(key), String(s[key]));
     });
     var url = new URL(o.file, window.location.href);
     url.search = q.toString();
@@ -257,6 +300,9 @@
       c.querySelector('.st-card-desc').textContent = t('ov.' + id + '.d');
       c.querySelector('[data-url]').setAttribute('aria-label', t('card.linkAria', { name: t('ov.' + id) }));
       c.querySelector('[data-show]').textContent = t('card.preview');
+      // Twelve cards, twelve equal buttons: the name says whose. The visible text comes first, as voice control needs.
+      c.querySelector('[data-copy]').setAttribute('aria-label', t('card.copy') + ': ' + t('ov.' + id));
+      c.querySelector('[data-show]').setAttribute('aria-label', t('card.preview') + ': ' + t('ov.' + id));
       c.querySelector('.st-card-warn').textContent = t('card.needChannel');
     });
     document.querySelectorAll('[data-bg]').forEach(function (b) { if (b.tagName === 'BUTTON') b.textContent = t('bg.' + b.getAttribute('data-bg')); });
@@ -313,6 +359,21 @@
       opt.setAttribute('data-label-name', 'yaziTipi');
       opt.setAttribute('data-label-value', v);
       select.appendChild(opt);
+    });
+  }
+
+  // Screen readers read a field's hint and warning with the field itself. In a fieldset they are about the whole group.
+  function linkHints() {
+    form.querySelectorAll('.st-field').forEach(function (field, i) {
+      var ids = Array.prototype.filter.call(field.children, function (el) {
+        return el.classList.contains('st-hint') || el.classList.contains('st-warnline');
+      }).map(function (el, n) {
+        if (!el.id) el.id = 'aciklama-' + i + '-' + n;
+        return el.id;
+      }).join(' ');
+      if (!ids) return;
+      var targets = field.tagName === 'FIELDSET' ? [field] : field.querySelectorAll('[name], #renkMetin');
+      targets.forEach(function (el) { el.setAttribute('aria-describedby', ids); });
     });
   }
 
@@ -390,7 +451,6 @@
       if (g && !g.open) g.open = true;
     }
     renderFrame();
-    fitPreview();
     saveUi();
   }
 
@@ -411,7 +471,7 @@
 
   // Editing always previews sample data (onizleme=1); real data only after the "Live data" click.
   // Public settings only in the URL. The frame is touched only when its URL really changes.
-  var frameUrl = '', frameFile = '', frameMotion = '';
+  var frameUrl = '', frameFile = '', frameMotion = '', frameSize = OVERLAYS[0];
   function renderFrame() {
     var o = overlayById(activeId);
     var s = currentSettings();
@@ -425,11 +485,13 @@
       frame.setAttribute('src', calm ? url + '&sessiz=1' : url);
       frameUrl = url; frameFile = o.file; frameMotion = s.animasyon;
     }
-    frame.setAttribute('width', String(o.w));
-    frame.setAttribute('height', String(o.h));
+    frameSize = sizeOf(o, s);
+    frame.setAttribute('width', String(frameSize.w));
+    frame.setAttribute('height', String(frameSize.h));
+    fitPreview();
     frame.setAttribute('title', t('ov.' + o.id));
     $('pv-ac').setAttribute('href', url);
-    $('pv-boyut').textContent = o.w + ' × ' + o.h;
+    $('pv-boyut').textContent = sizeText(frameSize);
     var chip = $('pv-veri');
     chip.hidden = !o.data && !o.sampleOnly;
     chip.textContent = live ? t('pv.live') : t('pv.sample');
@@ -450,9 +512,12 @@
     renderFrame();
   }
 
+  // Whether the preview is pinned to the top of the one-column layout (the media queries in studio.css).
+  function previewPinned() { return window.innerWidth < 1000 && window.innerHeight >= 560; }
+
   // Scales the frame to fit the stage in width and height. It keeps its real OBS size inside.
   function fitPreview() {
-    var o = overlayById(activeId);
+    var o = frameSize;
     var availW = stage.clientWidth - 24;
     var compact = window.innerWidth < 1000;
     var maxH = compact ? Math.max(90, window.innerHeight * 0.2) : Math.max(180, window.innerHeight * 0.62);
@@ -479,7 +544,11 @@
       name.className = 'st-card-name';
       var size = document.createElement('span');
       size.className = 'st-card-size';
-      size.textContent = o.w + ' × ' + o.h;
+      // Isolated, or a right-to-left page turns it into 90 × 520. On the chip itself, dir would also flip its margin.
+      var sizeLabel = document.createElement('bdi');
+      sizeLabel.setAttribute('dir', 'ltr');
+      sizeLabel.textContent = sizeText(o);
+      size.appendChild(sizeLabel);
       // Short chip here; the full explanation sits once above the cards (#kanal-uyari).
       var warn = document.createElement('span');
       warn.className = 'st-card-warn';
@@ -497,6 +566,7 @@
       input.type = 'text';
       input.readOnly = true;
       input.setAttribute('data-url', o.id);
+      input.setAttribute('dir', 'ltr');
       input.addEventListener('focus', function () { input.select(); });
       var copy = document.createElement('button');
       copy.type = 'button';
@@ -513,10 +583,10 @@
       show.setAttribute('data-show', o.id);
       show.addEventListener('click', function () {
         selectTab(o.id, true);
-        // Below 1000 px the preview is pinned to the top and always visible, and its title is hidden:
-        // there is nothing to scroll to, so hand focus to the selected tab instead.
-        if (window.innerWidth < 1000) $('tab-' + o.id).focus({ preventScroll: true });
-        else document.querySelector('.st-preview').scrollIntoView({ block: 'nearest' });
+        // Pinned, the preview is always visible, and its title is hidden: there is nothing to scroll to, so hand
+        // focus to the selected tab instead.
+        if (previewPinned()) $('tab-' + o.id).focus({ preventScroll: true });
+        else preview.scrollIntoView({ block: 'nearest' });
       });
       row.appendChild(input);
       row.appendChild(copy);
@@ -535,6 +605,7 @@
       var input = card.querySelector('[data-url]');
       var url = overlayUrl(o, s);
       if (input.value !== url) input.value = url;
+      card.querySelector('.st-card-size bdi').textContent = sizeText(sizeOf(o, s));
       card.querySelector('.st-card-warn').hidden = !(o.needsChannel && !s.kanal);
     });
     $('kanal-uyari').hidden = !!s.kanal;
@@ -561,7 +632,8 @@
     }, 1600);
   }
 
-  // The look keys found in a link's query, under English or Turkish names, normalized; null when there are none.
+  // The look keys found in a link's query, under English or Turkish names, normalized; null when there are none. A value
+  // that normalizing would replace (theme=bogus) is left out, so the current setting stays.
   function lookFrom(search) {
     var raw = K.urlOverrides(search || '');
     var look = {};
@@ -569,13 +641,18 @@
     if (!Object.keys(look).length) return null;
     var n = K.normalize(Object.assign(currentSettings(), look));
     var out = {};
-    LOOK_KEYS.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(look, k)) out[k] = n[k]; });
+    LOOK_KEYS.forEach(function (k) {
+      if (Object.prototype.hasOwnProperty.call(look, k) && String(n[k]).toLowerCase() === look[k].trim().toLowerCase()) out[k] = n[k];
+    });
     return out;
   }
 
+  // Applies what lookFrom found and says how it went. There is something to save only when the relay holds the settings.
   function applyLook(look) {
-    writeForm(K.normalize(Object.assign(currentSettings(), look)));
+    if (!Object.keys(look).length) { say($('lookStatus'), 'err', t('look.invalid')); return; }
+    writeBack(Object.assign(readRaw(), look));
     update();
+    say($('lookStatus'), 'ok', t(SELF ? 'look.applied' : 'look.appliedLinks'));
   }
 
   // Shared links open the online studio, the one address everyone can open; the English names keep them readable.
@@ -604,8 +681,7 @@
     var look = lookFrom(q);
     if (!look) { say(box, 'err', t('look.bad')); return; }
     applyLook(look);
-    $('lookInput').value = '';
-    say(box, 'ok', t('look.applied'));
+    if (Object.keys(look).length) $('lookInput').value = '';
   }
 
   // A look link opened in the studio: applied once, then dropped from the address bar so a reload keeps the form.
@@ -613,7 +689,6 @@
     var look = lookFrom(window.location.search);
     if (!look) return;
     applyLook(look);
-    say($('lookStatus'), 'ok', t('look.applied'));
     try { history.replaceState(null, '', window.location.pathname + window.location.hash); } catch (e) { /* file:// may refuse */ }
   }
 
@@ -683,7 +758,7 @@
   async function copyDockLink() {
     var s = currentSettings();
     var url = new URL('dock.html', window.location.href);
-    if (s.dil !== K.normalize({}).dil) url.search = 'dil=' + encodeURIComponent(s.dil);
+    if (s.dil !== LINK_BASE.dil) url.search = 'dil=' + encodeURIComponent(s.dil);
     url.hash = '';
     var dockHref = REMOTE ? K.relayUrl(url.href) : url.href;
     try {
@@ -700,8 +775,9 @@
       name: 'Kick Overlay Pack',
       scene: t('obs.scene'),
       items: OVERLAYS.map(function (o) {
-        var at = OBS_LAYOUT[o.id];
-        return { name: 'Kick · ' + t('ov.' + o.id), url: overlayUrl(o, s), width: o.w, height: o.h,
+        var size = sizeOf(o, s);
+        var at = size === o ? OBS_LAYOUT[o.id] : size;
+        return { name: 'Kick · ' + t('ov.' + o.id), url: overlayUrl(o, s), width: size.w, height: size.h,
           x: at.x, y: at.y, visible: !at.hidden, audio: o.id === 'alerts' };
       })
     });
@@ -826,7 +902,7 @@
     var s = Object.assign({}, currentSettings(), K.normalizeLocal({ kickClientId: id, kickClientSecret: secret }));
     if (!s.kanal) { say(kickStatus, 'err', t('e.noChannel')); return; }
 
-    kickTestBtn.disabled = true;
+    var release = hold([kickTestBtn]);
     say(kickStatus, '', t('e.checking'));
     try {
       var tok = await K.official.token(s);
@@ -841,7 +917,7 @@
     } catch (e) {
       say(kickStatus, 'err', t('e.unexpected'));
     } finally {
-      kickTestBtn.disabled = false;
+      release();
     }
   }
 
@@ -864,19 +940,21 @@
     var btns = [$('relayKaydet'), $('relayKaydetCubuk')];
     var box = $('kaydet-durum');
     if (btns[0].disabled) return;
-    btns.forEach(function (b) { b.disabled = true; });
+    var release = hold(btns);
+    // Taken before the request: an edit made while it is under way is not in the file yet and stays unsaved.
+    var raw = readRaw();
     try {
-      await relayPost('/settings', { settings: readRaw() });
-      savedJson = JSON.stringify(currentSettings());
-      markDirty();
+      await relayPost('/settings', { settings: raw });
+      savedJson = JSON.stringify(K.normalize(raw));
       say(box, 'ok', t('save.ok'));
+      markDirty();
       toast(t('save.ok'));
       refreshChecklist();
     } catch (e) {
       say(box, 'err', t('save.fail'));
       toast(t('save.fail'), true);
     } finally {
-      btns.forEach(function (b) { b.disabled = false; });
+      release();
     }
   }
 
@@ -918,7 +996,7 @@
     var secret = $('kickClientSecret').value.trim();
     if (!id !== !secret) { say(kickStatus, 'err', t('e.localNeed')); return; }
     var btn = $('yerelIndir');
-    btn.disabled = true;
+    var release = hold([btn]);
     try {
       var data = await relayPost('/credentials', { clientId: id, clientSecret: secret });
       $('kickClientId').value = '';
@@ -928,7 +1006,7 @@
     } catch (e) {
       say(kickStatus, 'err', t('e.relayFail'));
     } finally {
-      btn.disabled = false;
+      release();
     }
   }
 
@@ -937,7 +1015,7 @@
   var CONNECT_ERRORS = { 'no-credentials': 'e.connectNoCreds', 'no-channel': 'e.connectNoChannel', auth: 'e.connectAuth' };
   async function connectEvents() {
     var btn = $('olayBagla');
-    btn.disabled = true;
+    var release = hold([btn]);
     say(kickStatus, '', t('relay.checking'));
     try {
       var res = await fetch(K.relayUrl(window.location.origin + '/subscribe'), {
@@ -955,7 +1033,7 @@
     } catch (e) {
       say(kickStatus, 'err', t('e.connectFail'));
     } finally {
-      btn.disabled = false;
+      release();
     }
   }
 
@@ -1060,7 +1138,7 @@
     try {
       var saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
       if (saved && typeof saved === 'object') {
-        writeForm(K.normalize(saved));
+        writeBack(saved);
         var r = K.normalizeLocal({ relayAdresi: saved.relayAdresi }).relayAdresi;
         relayEl.value = r === RELAY_DEFAULT ? '' : r;
         return true;
@@ -1083,7 +1161,7 @@
   // rely on it. A first visit to the studio starts on the visitor's own language instead.
   function firstRunLabels() {
     var pick = browserLang(K.enums('dil').filter(function (v) { return v !== 'both'; }));
-    writeForm(K.normalize(Object.assign(readRaw(), { dil: pick })));
+    writeBack(Object.assign(readRaw(), { dil: pick }));
   }
 
   function saveUi() {
@@ -1130,11 +1208,25 @@
 
   // The overlays ignore a custom CSS value they refuse, so the studio says so instead of showing nothing.
   function checkCss() {
-    var raw = $('ozelCss').value.trim();
-    var refused = raw !== '' && K.normalize({ ozelCss: raw }).ozelCss === '';
+    var refused = cssRefused($('ozelCss').value);
     var warn = $('css-uyari');
     warn.hidden = !refused;
     warn.textContent = refused ? t('warn.css') : '';
+  }
+
+  // A refused target time or relay address is not used either. `typing` is the field being edited: a half-typed value
+  // gets no warning before the field is left, but a warning already there goes away as soon as the value is right.
+  function checkRefused(el, warn, refused, text, typing) {
+    if (refused && warn.hidden && typing === el) return;
+    warn.hidden = !refused;
+    warn.textContent = refused ? text : '';
+  }
+
+  function checkInputs(typing) {
+    var time = $('geriSayimSaat');
+    checkRefused(time, $('saat-uyari'), timeRefused(time.value), t('warn.time'), typing);
+    var relay = relayEl.value;
+    checkRefused(relayEl, $('relay-uyari'), relay.trim() !== '' && !acceptedRelay(relay), t('warn.relay', { url: relayValue() }), typing);
   }
 
   // ---- Relay check -----------------------------------------------------------
@@ -1191,9 +1283,9 @@
     var btn = $('relayKontrol');
     var box = $('relay-durum');
     var base = relayValue();
-    btn.disabled = true;
+    var release = hold([btn]);
     showDiag([]);
-    if (K.relayBlocked()) { say(box, 'err', t('relay.hosted')); btn.disabled = false; return; }
+    if (K.relayBlocked()) { say(box, 'err', t('relay.hosted')); release(); return; }
     say(box, '', t('relay.checking'));
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 2000);
@@ -1208,7 +1300,7 @@
       say(box, 'err', t('relay.down', { url: base }));
     } finally {
       clearTimeout(timer);
-      btn.disabled = false;
+      release();
     }
   }
 
@@ -1237,7 +1329,7 @@
     var box = $('test-durum');
     var base = relayValue();
     if (K.relayBlocked()) { say(box, 'err', t('relay.hosted')); return; }
-    btn.disabled = true;
+    var release = hold([btn]);
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 2000);
     try {
@@ -1252,7 +1344,7 @@
       say(box, 'err', t('relay.down', { url: base }));
     } finally {
       clearTimeout(timer);
-      btn.disabled = false;
+      release();
     }
   }
 
@@ -1276,6 +1368,17 @@
 
   function isPlainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 
+  // The relay check and the test alerts send the access key to the relay address, and an imported file may come from
+  // anyone. So a file may only name a relay on this computer or the one this page came from; any other address has to
+  // be typed by hand. Returns '' for the rest.
+  function importedRelay(v) {
+    var url;
+    try { url = new URL(String(v)); } catch (e) { return ''; }
+    var here = url.protocol === 'http:' && /^(?:127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname);
+    if (!here && url.origin !== window.location.origin) return '';
+    return acceptedRelay(v);
+  }
+
   // Whitelist first, then K.normalize: unknown keys, credentials and non-primitive values never get in.
   function importSettings(file) {
     var box = $('yedek-durum');
@@ -1288,29 +1391,36 @@
       try { data = JSON.parse(String(reader.result)); } catch (e) { data = null; }
       var src = isPlainObject(data) && isPlainObject(data.settings) ? data.settings : data;
       if (!isPlainObject(src)) { say(box, 'err', t('backup.badFile')); return; }
+      var names = K.aliases();
       var allowed = K.schemaKeys().concat(['relayAdresi']);
       var picked = {};
-      var count = 0, ignored = 0;
-      Object.keys(src).forEach(function (key) {
-        var v = src[key];
+      var count = 0, ignored = 0, relayRefused = false;
+      Object.keys(src).forEach(function (name) {
+        // English names as in links and AYARLAR.js; a Turkish name in the same file wins.
+        var key = Object.prototype.hasOwnProperty.call(names, name) ? names[name] : name;
+        if (key !== name && Object.prototype.hasOwnProperty.call(src, key)) return;
+        var v = src[name];
         var primitive = typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
-        if (allowed.indexOf(key) >= 0 && primitive) { picked[key] = v; count++; } else { ignored++; }
+        if (key === 'relayAdresi') relayRefused = !importedRelay(v);
+        if (allowed.indexOf(key) >= 0 && primitive && !(key === 'relayAdresi' && relayRefused)) { picked[key] = v; count++; } else { ignored++; }
       });
-      if (!count) { say(box, 'err', t('backup.empty')); return; }
-      writeForm(K.normalize(Object.assign(readRaw(), picked)));
+      var relayNote = relayRefused ? t('backup.relayKept') : '';
+      if (!count) { say(box, 'err', t('backup.empty') + relayNote); return; }
+      writeBack(Object.assign(readRaw(), picked));
       if (Object.prototype.hasOwnProperty.call(picked, 'relayAdresi')) {
-        var r = K.normalizeLocal({ relayAdresi: picked.relayAdresi }).relayAdresi;
+        var r = importedRelay(picked.relayAdresi);
         relayEl.value = r === RELAY_DEFAULT ? '' : r;
       }
       update();
-      say(box, 'ok', t('backup.imported', { n: count }) + (ignored ? t('backup.ignored', { n: ignored }) : ''));
+      say(box, 'ok', t('backup.imported', { n: count }) + (ignored ? t('backup.ignored', { n: ignored }) : '') + relayNote);
     };
     reader.readAsText(file);
   }
 
   // ---- Main update ----------------------------------------------------------
 
-  function update() {
+  // `typing`: the field an input event came from, if any.
+  function update(typing) {
     var s = currentSettings();
     document.documentElement.style.setProperty('--st-accent', s.renk);
     paintChoices();
@@ -1318,6 +1428,7 @@
     refreshCards(s);
     checkAccent(s);
     checkCss();
+    checkInputs(typing);
     saveDraft();
     markDirty();
     scheduleFrame();
@@ -1337,13 +1448,13 @@
         var h = v.charAt(0) === '#' ? v : '#' + v;
         if (HEX_RE.test(h)) $('renk').value = hex6(h).toLowerCase();
       }
-      update();
+      update(el);
     });
 
     // Blur or pick: write the normalized values back so the form shows what is used.
     form.addEventListener('change', function () {
-      writeForm(currentSettings());
-      if (relayEl.value.trim()) relayEl.value = relayValue();
+      writeBack(readRaw());
+      if (acceptedRelay(relayEl.value)) relayEl.value = relayValue();
       update();
     });
 
@@ -1357,7 +1468,7 @@
       btn.addEventListener('click', function () {
         var p = PRESETS[btn.getAttribute('data-preset')];
         if (!p) return;
-        writeForm(K.normalize(Object.assign(currentSettings(), p)));
+        writeBack(Object.assign(readRaw(), p));
         update();
       });
     });
@@ -1438,7 +1549,12 @@
     $('olayBagla').addEventListener('click', connectEvents);
 
     window.addEventListener('resize', fitPreview);
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitPreview).observe(stage);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(fitPreview).observe(stage);
+      new ResizeObserver(function () {
+        document.documentElement.style.setProperty('--st-pin', preview.offsetHeight + 'px');
+      }).observe(preview);
+    }
   }
 
   // ---- New version notice -----------------------------------------------------
@@ -1492,6 +1608,7 @@
   buildPresets();
   buildTabs();
   buildCards();
+  linkHints();
   if (REMOTE) {
     var keyMissing = !window.KICK_RELAY_KEY;
     $('anahtarKutu').hidden = !keyMissing;
