@@ -83,7 +83,7 @@
     { key: 'sohbetSilinmeSn', note: 'Chat messages fade out after this many seconds (0 = never, up to 600)' },
     { key: 'sohbetYatay', note: 'Chat in one horizontal row for a strip along the screen edge (e.g. a 1280 x 80 source)' },
     { key: 'geriSayimDk', note: 'Countdown (countdown.html): minutes to count down from when the page loads' },
-    { key: 'geriSayimSaat', note: 'Countdown target time as 24-hour local HH:MM (e.g. "21:30").\nWhen set it wins over geriSayimDk; a time that has passed today means tomorrow. Empty = use minutes' },
+    { key: 'geriSayimSaat', note: 'Countdown target time as 24-hour local HH:MM (e.g. "21:30").\nWhen set it wins over countdownMinutes; a time that has passed today means tomorrow. Empty = use minutes' },
     { key: 'geriSayimBaslik', note: 'Countdown title. Empty = "Starting soon" in your label language' },
     { key: 'duyuruMetinleri', note: 'Announcement bar (ticker.html): lines separated by |  (up to 12)\nExample: "Follow for more | !discord | New video every Friday"' },
     { key: 'duyuruSn', note: 'Seconds each announcement stays on screen (3–60)' },

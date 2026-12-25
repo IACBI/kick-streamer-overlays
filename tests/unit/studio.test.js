@@ -473,6 +473,21 @@ async function testStudio() {
     eq(ids.length, new Set(ids).size, 'ids are unique');
     s.doc.querySelectorAll('[aria-describedby]').forEach((el) => ok(described(el).every(Boolean), 'broken reference on ' + (el.id || el.name)));
   });
+
+  await check('studio texts and the settings file it writes name settings in English', async () => {
+    const { K } = loadCore();
+    const turkish = K.schemaKeys().filter((k) => /[A-Z]/.test(k)).concat('relayAdresi');
+    const found = [];
+    for (const l of ['tr', 'en', 'es', 'pt', 'de', 'ar']) {
+      const texts = JSON.parse(fs.readFileSync(path.join(ROOT, 'i18n', 'studio', l + '.json'), 'utf8')).ui;
+      Object.keys(texts).forEach((k) => {
+        if (turkish.some((name) => texts[k].includes(name)) || /AYARLAR\.js.*\bkanal\b/.test(texts[k])) found.push(l + ' ' + k);
+      });
+    }
+    eq(found, [], 'Turkish setting names in the texts');
+    const file = (await openStudio()).$('cikti').value;
+    eq(turkish.filter((name) => file.includes(name)), [], 'Turkish setting names in the generated file');
+  });
 }
 
 module.exports = { testStudio };

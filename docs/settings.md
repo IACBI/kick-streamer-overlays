@@ -29,7 +29,7 @@ Every setting lives in `AYARLAR.js`, and the studio writes the same settings int
 | `chatFadeSeconds` | `sohbetSilinmeSn` | Seconds before a chat message fades out (0–600). `0` keeps it until newer messages push it out | `0` |
 | `chatHorizontal` | `sohbetYatay` | Chat in one horizontal row, newest on the right, for a strip such as a 1280 × 80 source | `false` |
 | `countdownMinutes` | `geriSayimDk` | Countdown length in minutes (1–720) | `5` |
-| `countdownTime` | `geriSayimSaat` | Countdown target as a 24-hour clock time, `HH:MM` (e.g. `20:30`). Overrides `geriSayimDk`; if the time has already passed today, it counts to tomorrow | *(empty)* |
+| `countdownTime` | `geriSayimSaat` | Countdown target as a 24-hour clock time, `HH:MM` (e.g. `20:30`). Overrides `countdownMinutes`; if the time has already passed today, it counts to tomorrow | *(empty)* |
 | `countdownTitle` | `geriSayimBaslik` | Countdown title. Empty shows "Starting soon" in your label language | *(empty)* |
 | `announcements` | `duyuruMetinleri` | Announcement lines separated by `\|`, up to 12, e.g. `Follow for more \| !discord \| New video every Friday` | *(empty)* |
 | `announcementSeconds` | `duyuruSn` | Seconds each announcement stays (3–60) | `6` |
