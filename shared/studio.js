@@ -160,6 +160,18 @@
     el.className = 'st-status' + (kind ? ' is-' + kind : '');
   }
 
+  // Disables buttons while a request runs and returns the function that enables them again. Disabling drops the
+  // keyboard focus, so the button that had it gets it back, unless the user has moved on.
+  function hold(btns) {
+    var had = btns.indexOf(document.activeElement);
+    btns.forEach(function (b) { b.disabled = true; });
+    return function () {
+      btns.forEach(function (b) { b.disabled = false; });
+      var now = document.activeElement;
+      if (had >= 0 && (!now || now === document.body)) btns[had].focus({ preventScroll: true });
+    };
+  }
+
   var toastTimer = 0;
   function toast(text, isErr) {
     var el = $('toast');
@@ -872,7 +884,7 @@
     var s = Object.assign({}, currentSettings(), K.normalizeLocal({ kickClientId: id, kickClientSecret: secret }));
     if (!s.kanal) { say(kickStatus, 'err', t('e.noChannel')); return; }
 
-    kickTestBtn.disabled = true;
+    var release = hold([kickTestBtn]);
     say(kickStatus, '', t('e.checking'));
     try {
       var tok = await K.official.token(s);
@@ -887,7 +899,7 @@
     } catch (e) {
       say(kickStatus, 'err', t('e.unexpected'));
     } finally {
-      kickTestBtn.disabled = false;
+      release();
     }
   }
 
@@ -910,7 +922,7 @@
     var btns = [$('relayKaydet'), $('relayKaydetCubuk')];
     var box = $('kaydet-durum');
     if (btns[0].disabled) return;
-    btns.forEach(function (b) { b.disabled = true; });
+    var release = hold(btns);
     // Taken before the request: an edit made while it is under way is not in the file yet and stays unsaved.
     var raw = readRaw();
     try {
@@ -924,7 +936,7 @@
       say(box, 'err', t('save.fail'));
       toast(t('save.fail'), true);
     } finally {
-      btns.forEach(function (b) { b.disabled = false; });
+      release();
     }
   }
 
@@ -966,7 +978,7 @@
     var secret = $('kickClientSecret').value.trim();
     if (!id !== !secret) { say(kickStatus, 'err', t('e.localNeed')); return; }
     var btn = $('yerelIndir');
-    btn.disabled = true;
+    var release = hold([btn]);
     try {
       var data = await relayPost('/credentials', { clientId: id, clientSecret: secret });
       $('kickClientId').value = '';
@@ -976,7 +988,7 @@
     } catch (e) {
       say(kickStatus, 'err', t('e.relayFail'));
     } finally {
-      btn.disabled = false;
+      release();
     }
   }
 
@@ -985,7 +997,7 @@
   var CONNECT_ERRORS = { 'no-credentials': 'e.connectNoCreds', 'no-channel': 'e.connectNoChannel', auth: 'e.connectAuth' };
   async function connectEvents() {
     var btn = $('olayBagla');
-    btn.disabled = true;
+    var release = hold([btn]);
     say(kickStatus, '', t('relay.checking'));
     try {
       var res = await fetch(K.relayUrl(window.location.origin + '/subscribe'), {
@@ -1003,7 +1015,7 @@
     } catch (e) {
       say(kickStatus, 'err', t('e.connectFail'));
     } finally {
-      btn.disabled = false;
+      release();
     }
   }
 
@@ -1253,9 +1265,9 @@
     var btn = $('relayKontrol');
     var box = $('relay-durum');
     var base = relayValue();
-    btn.disabled = true;
+    var release = hold([btn]);
     showDiag([]);
-    if (K.relayBlocked()) { say(box, 'err', t('relay.hosted')); btn.disabled = false; return; }
+    if (K.relayBlocked()) { say(box, 'err', t('relay.hosted')); release(); return; }
     say(box, '', t('relay.checking'));
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 2000);
@@ -1270,7 +1282,7 @@
       say(box, 'err', t('relay.down', { url: base }));
     } finally {
       clearTimeout(timer);
-      btn.disabled = false;
+      release();
     }
   }
 
@@ -1299,7 +1311,7 @@
     var box = $('test-durum');
     var base = relayValue();
     if (K.relayBlocked()) { say(box, 'err', t('relay.hosted')); return; }
-    btn.disabled = true;
+    var release = hold([btn]);
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 2000);
     try {
@@ -1314,7 +1326,7 @@
       say(box, 'err', t('relay.down', { url: base }));
     } finally {
       clearTimeout(timer);
-      btn.disabled = false;
+      release();
     }
   }
 

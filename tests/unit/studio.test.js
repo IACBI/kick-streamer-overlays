@@ -440,6 +440,21 @@ async function testStudio() {
     const texts = JSON.parse(fs.readFileSync(path.join(ROOT, 'i18n', 'studio', 'ar.json'), 'utf8')).ui;
     eq(Object.keys(texts).filter((k) => /\d ×/.test(texts[k].replace(/\u2066\d+ × \d+\u2069/g, ''))), [], 'sizes inside sentences are isolated');
   });
+
+  await check('studio: a button that is disabled during a request gets the keyboard focus back', async () => {
+    const s = await openStudio({ route: () => ({ ok: true, version: '0', clients: 1 }) });
+    for (const btn of [s.$('relayKontrol'), s.doc.querySelector('[data-test-alert="follow"]')]) {
+      btn.focus();
+      btn.click();
+      ok(btn.disabled && s.doc.activeElement !== btn, 'disabled while it runs');
+      await flush();
+      ok(!btn.disabled && s.doc.activeElement === btn, 'focus is back');
+      btn.click();
+      s.$('kanal').focus();
+      await flush();
+      ok(s.doc.activeElement === s.$('kanal'), 'focus the user moved is left alone');
+    }
+  });
 }
 
 module.exports = { testStudio };
