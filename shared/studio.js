@@ -132,6 +132,7 @@
   var frame = $('onizleme');
   var stage = $('sahne');
   var fit = $('sigdir');
+  var preview = document.querySelector('.st-preview');
   var activeId = 'follower';
   var background = 'checker';
   var live = false; // the preview shows real Kick data only after an explicit click; every edit session starts on sample data
@@ -481,6 +482,9 @@
     renderFrame();
   }
 
+  // Whether the preview is pinned to the top of the one-column layout (the media queries in studio.css).
+  function previewPinned() { return window.innerWidth < 1000 && window.innerHeight >= 560; }
+
   // Scales the frame to fit the stage in width and height. It keeps its real OBS size inside.
   function fitPreview() {
     var o = frameSize;
@@ -549,10 +553,10 @@
       show.setAttribute('data-show', o.id);
       show.addEventListener('click', function () {
         selectTab(o.id, true);
-        // Below 1000 px the preview is pinned to the top and always visible, and its title is hidden:
-        // there is nothing to scroll to, so hand focus to the selected tab instead.
-        if (window.innerWidth < 1000) $('tab-' + o.id).focus({ preventScroll: true });
-        else document.querySelector('.st-preview').scrollIntoView({ block: 'nearest' });
+        // Pinned, the preview is always visible, and its title is hidden: there is nothing to scroll to, so hand
+        // focus to the selected tab instead.
+        if (previewPinned()) $('tab-' + o.id).focus({ preventScroll: true });
+        else preview.scrollIntoView({ block: 'nearest' });
       });
       row.appendChild(input);
       row.appendChild(copy);
@@ -1515,7 +1519,12 @@
     $('olayBagla').addEventListener('click', connectEvents);
 
     window.addEventListener('resize', fitPreview);
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitPreview).observe(stage);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(fitPreview).observe(stage);
+      new ResizeObserver(function () {
+        document.documentElement.style.setProperty('--st-pin', preview.offsetHeight + 'px');
+      }).observe(preview);
+    }
   }
 
   // ---- New version notice -----------------------------------------------------
