@@ -168,8 +168,9 @@
     if (ticker !== null) { clearInterval(ticker); ticker = null; }
   }
 
+  // The status note takes the corner of the peak tag, so the tag makes room for it.
   function showPeak(){
-    elPeak.hidden = !(live && peak > 0);
+    elPeak.hidden = !(live && peak > 0 && elNote.classList.contains('is-hidden'));
     if (!elPeak.hidden) elPeak.textContent = K.t(S, 'info.peak') + ' ' + K.fmt(peak);
   }
 
@@ -240,11 +241,13 @@
       const info = K.parse.live(r.data);
       const held = relayHold && Date.now() - relayHold.at < RELAY_HOLD_MS && info.live !== relayHold.live;
       if (titleHold && Date.now() - titleHold.at < RELAY_HOLD_MS) info.title = titleHold.title;
-      if (!held) apply(info);
+      if (held) showPeak();
+      else apply(info);
     } else {
       failures += 1;
       if (!hadData) K.note(elNote, S, T.unreachable);
       else if (failures >= STALE_AFTER) { setStale(true); K.note(elNote, S, T.stale); }
+      showPeak();
     }
     K.debug({
       src: r.src || '-',
