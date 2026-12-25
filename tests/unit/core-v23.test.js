@@ -26,6 +26,8 @@ async function testSettingsV23() {
     eq(K.normalize({ geriSayimSaat: '21:30' }).geriSayimSaat, '21:30', '21:30');
     eq(K.normalize({ geriSayimSaat: ' 00:00 ' }).geriSayimSaat, '00:00', 'padded input');
     eq(K.normalize({ geriSayimSaat: '23:59' }).geriSayimSaat, '23:59', '23:59');
+    eq(K.normalize({ geriSayimSaat: '20.30' }).geriSayimSaat, '20:30', 'a dot, as Turkish and German write it');
+    eq(K.normalize({ geriSayimSaat: '9.05' }).geriSayimSaat, '09:05', 'a dot with one hour digit');
     ['24:00', '12:60', '1:5', 'abc', '', '12', '12:30:00', '-1:00', 12.5, null, undefined].forEach((v) =>
       eq(K.normalize({ geriSayimSaat: v }).geriSayimSaat, '', 'value ' + JSON.stringify(v)));
   });
@@ -482,6 +484,9 @@ async function testCreateGoalBar() {
     ok(!a.els.delta.classes.has('is-neg'), 'is-neg removed');
     a.gb.set(100, 0);
     eq(a.els.delta.hidden, true, 'zero hides');
+    const ar = make({ dil: 'ar' });
+    ar.gb.set(100, 3);
+    eq(ar.els.delta.textContent, '\u200E+3', 'a right-to-left page keeps the sign in front');
     const b = make({ oturumFarkiGoster: false });
     b.gb.set(100, 5);
     eq(b.els.delta.hidden, true, 'setting off hides');

@@ -22,6 +22,7 @@
     t: t,
     useLang: useLang,
     speechLang: speechLang,
+    ltr: ltr,
     fmt: fmt,
     pct: pct,
     applyLook: applyLook,

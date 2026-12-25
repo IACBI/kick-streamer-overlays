@@ -164,6 +164,9 @@ async function testPageRelayFrames() {
     p.relay('stats', { now, subTimes: [{ at: now, n: 2 }] });
     ok(!p.$('bar').classList.contains('is-idle'), 'train shown');
     eq([p.$('count').textContent, p.$('left').textContent], ['×2', '2:00'], 'count and time left');
+    const ar = openPage('sub-train.html', { settings: S({ dil: 'ar' }) });
+    ar.relay('stats', { subTimes: [{ at: ar.clock.t, n: 7 }] });
+    eq(ar.$('count').textContent, '\u200E×7', 'the sign stays in front in Arabic');
     p.relay('stats', { now, subTimes: [] });
     ok(p.$('bar').classList.contains('is-idle'), 'gone after a reset');
   });

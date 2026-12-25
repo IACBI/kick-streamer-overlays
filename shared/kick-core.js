@@ -365,9 +365,15 @@
     });
   }
 
-  /** A label in the settings language; "both" shows Turkish / English. vars fill {name} slots, {n} also picks the plural. */
+  /**
+   * A label in the settings language; "both" shows Turkish / English, or one of them when they read the same.
+   * vars fill {name} slots, {n} also picks the plural.
+   */
   function t(s, key, vars) {
-    if (s.dil === 'both') return message('tr', key, vars) + ' / ' + message('en', key, vars);
+    if (s.dil === 'both') {
+      var tr = message('tr', key, vars), en = message('en', key, vars);
+      return tr === en ? tr : tr + ' / ' + en;
+    }
     return message(LOCALES[s.dil] ? s.dil : 'en', key, vars);
   }
 
@@ -380,6 +386,9 @@
     root.lang = s.dil === 'both' || !LOCALES[s.dil] ? 'en' : s.dil;
     root.dir = RTL[s.dil] ? 'rtl' : 'ltr';
   }
+
+  /** A sign and a number, such as +3 or ×7. A right-to-left page would show 3+, so a mark there keeps the order. */
+  function ltr(s, text) { return RTL[s.dil] ? '\u200E' + text : text; }
 
   /** The BCP 47 tag for speech and dates; "both" speaks Turkish, the first half of its labels. */
   function speechLang(s) {
@@ -688,7 +697,7 @@
         var d = Number(delta) || 0, showDelta = !!s.oturumFarkiGoster && d !== 0;
         els.delta.hidden = !showDelta;
         if (showDelta) {
-          setText(els.delta, (d > 0 ? '+' : '-') + fmt(Math.abs(d)));
+          setText(els.delta, ltr(s, (d > 0 ? '+' : '-') + fmt(Math.abs(d))));
           els.delta.classList.toggle('is-neg', d < 0);
         }
       }
@@ -1552,6 +1561,7 @@
     t: t,
     useLang: useLang,
     speechLang: speechLang,
+    ltr: ltr,
     fmt: fmt,
     pct: pct,
     applyLook: applyLook,

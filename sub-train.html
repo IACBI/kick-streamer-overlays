@@ -105,7 +105,7 @@
     train = next;
     if (!train) { tick(); return; }
     if (changed) {
-      elCount.textContent = '×' + K.fmt(train.count);
+      elCount.textContent = K.ltr(S, '×' + K.fmt(train.count));
       setIdle(false);
       if (grew) { elBar.classList.remove('ko-bump'); void elBar.offsetWidth; elBar.classList.add('ko-bump'); }
     }
