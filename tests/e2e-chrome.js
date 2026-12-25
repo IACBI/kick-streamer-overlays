@@ -49,6 +49,24 @@ function check(name, ok, detail) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Reads a value until ok(value) holds and returns the last one read. Pages and relays answer within a second on an idle
+// machine; a busy one only takes longer, so a check waits for its state instead of for a fixed time. A page that is
+// still loading has no elements to read yet; that error only counts when the time is up.
+const SETTLE_MS = 20000;
+async function settled(read, ok, ms = SETTLE_MS) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const late = Date.now() >= deadline;
+    try {
+      const value = await read();
+      if (ok(value) || late) return value;
+    } catch (e) {
+      if (late) throw e;
+    }
+    await sleep(100);
+  }
+}
 const unexpected = (logs) => logs.filter((l) => !BENIGN.some((re) => re.test(`${l.url} ${l.text}`)));
 const short = (v) => JSON.stringify(v).slice(0, 200);
 
@@ -124,7 +142,9 @@ async function stopChrome({ proc, profile }) {
   const running = proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null;
   if (running) {
     const gone = new Promise((resolve) => proc.once('exit', resolve));
-    proc.kill();
+    // On Windows a kill ends the browser process only; its children live on and keep files of the profile open.
+    if (process.platform === 'win32') spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => proc.kill());
+    else proc.kill();
     await Promise.race([gone, sleep(10000)]);
   }
   try {
@@ -677,6 +697,14 @@ function relayPost(port, id, body, privateKey, type) {
   }).then((r) => r.status);
 }
 
+// Opens a page of the pack copy and waits until its event stream has reached the relay: an event posted earlier is lost.
+async function openOnRelay(relay, dir, fileName, query, size, preload) {
+  const before = new Set(relay.clients);
+  const page = await openPageFrom(dir, fileName, query, size, null, preload);
+  await settled(() => Array.from(relay.clients).some((c) => !before.has(c)), Boolean);
+  return page;
+}
+
 async function relayChecks() {
   console.log('\n== live chat through the relay (signed webhook events, real sockets)');
   const { createRelay } = require(path.join(ROOT, 'relay', 'server.js'));
@@ -716,10 +744,10 @@ async function relayChecks() {
   const noKey = await fetch(`http://127.0.0.1:${eventsPort}/health`);
   check('relay chat: a request without the access key is refused (401)', noKey.status === 401, `status=${noKey.status}`);
 
-  const chat = await openPageFrom(copy, 'chat.html', '', [460, 760]);
+  const chat = await openOnRelay(relay, copy, 'chat.html', '', [460, 760]);
   try {
-    await sleep(2500);
-    const noteHidden = await chat.eval(`document.querySelector('.ko-note') ? document.querySelector('.ko-note').classList.contains('is-hidden') : true`);
+    check('relay chat: the overlay opens its event stream on the relay', relay.clients.size === 1, `clients=${relay.clients.size}`);
+    const noteHidden = await settled(() => chat.eval(`document.querySelector('.ko-note') ? document.querySelector('.ko-note').classList.contains('is-hidden') : true`), Boolean);
     check('relay chat: the overlay connects to the relay (no status note)', noteHidden === true);
 
     const chatBody = JSON.stringify({
@@ -731,8 +759,7 @@ async function relayChecks() {
       created_at: '2026-10-16T10:00:00Z'
     });
     check('relay chat: a signed chat event is accepted (200)', (await relayPost(webhookPort, 'e2e-1', chatBody, privateKey)) === 200);
-    await sleep(1200);
-    const shown = await chat.eval(`Array.from(document.querySelectorAll('.ko-msg')).some((m) => m.textContent.includes('Relay canli mesaj') && m.textContent.includes('relay_viewer'))`);
+    const shown = await settled(() => chat.eval(`Array.from(document.querySelectorAll('.ko-msg')).some((m) => m.textContent.includes('Relay canli mesaj') && m.textContent.includes('relay_viewer'))`), Boolean);
     check('relay chat: the message appears on the overlay', shown === true);
 
     const forged = await relayPost(webhookPort, 'e2e-2', chatBody.replace('canli', 'sahte'), crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey);
@@ -745,18 +772,18 @@ async function relayChecks() {
       metadata: { reason: 'e2e', created_at: '2026-10-16T10:00:00Z', expires_at: null }
     });
     await relayPost(webhookPort, 'e2e-ban', banBody, privateKey, 'moderation.banned');
-    await sleep(900);
-    const stillThere = await chat.eval(`Array.from(document.querySelectorAll('.ko-msg:not(.is-leaving)')).some((m) => m.textContent.includes('Relay canli mesaj'))`);
+    const stillThere = await settled(() => chat.eval(`Array.from(document.querySelectorAll('.ko-msg:not(.is-leaving)')).some((m) => m.textContent.includes('Relay canli mesaj'))`), (v) => !v);
     check('relay chat: a ban removes that user\'s messages', stillThere === false);
 
-    await alertRelayChecks(copy, webhookPort, privateKey);
-    await testAlertChecks(copy, eventsPort, accessKey);
-    await dockChecks(copy);
-    await speechChecks(copy, webhookPort, privateKey);
-    await overlayDockChecks(copy);
-    await statsChecks(copy, webhookPort, privateKey);
-    await infoRelayChecks(copy, webhookPort, privateKey);
+    await alertRelayChecks(relay, copy, webhookPort, privateKey);
+    await testAlertChecks(relay, copy, eventsPort, accessKey);
+    await dockChecks(relay, copy);
+    await speechChecks(relay, copy, webhookPort, privateKey);
+    await overlayDockChecks(relay, copy);
+    await statsChecks(relay, copy, webhookPort, privateKey);
+    await infoRelayChecks(relay, copy, webhookPort, privateKey);
     await studioRelayChecks(copy, eventsPort);
+    await manyOverlaysChecks(relay, copy, eventsPort, accessKey);
     await firstRunChecks();
 
     relay.stop();
@@ -764,9 +791,9 @@ async function relayChecks() {
     await sleep(2000);
     const early = await chat.eval(noteState);
     check('relay chat: a short relay outage shows no note yet (5 s grace while the core reconnects)', early === '', `note="${early}"`);
-    await sleep(4500);
-    const note = await chat.eval(noteState);
-    check('relay chat: when the relay stays down, the overlay says so', /köprü|relay not running/i.test(note), `note="${note}"`);
+    const down = /köprü|relay not running/i;
+    const note = await settled(() => chat.eval(noteState), (v) => down.test(v));
+    check('relay chat: when the relay stays down, the overlay says so', down.test(note), `note="${note}"`);
   } finally {
     await chat.close();
     try { relay.stop(); } catch (e) { /* already stopped */ }
@@ -775,34 +802,69 @@ async function relayChecks() {
 }
 
 // Stream start, title change and end from the relay switch the info panel at once, without waiting for a poll.
-async function infoRelayChecks(copy, webhookPort, privateKey) {
-  const page = await openPageFrom(copy, 'info-panel.html', '?bilgiBaslik=1', [300, 80]);
+async function infoRelayChecks(relay, copy, webhookPort, privateKey) {
+  const page = await openOnRelay(relay, copy, 'info-panel.html', '?bilgiBaslik=1', [300, 80]);
   const broadcaster = { user_id: 113812015, username: CHANNEL, channel_slug: CHANNEL };
   const state = `({ off: document.getElementById('panel').classList.contains('is-off'), titleHidden: document.getElementById('title').hidden, title: document.getElementById('title').textContent })`;
   try {
-    await sleep(2500);
     const started = JSON.stringify({ broadcaster, is_live: true, title: 'E2E stream title', started_at: new Date(Date.now() - 65000).toISOString(), ended_at: null });
     check('relay info: a signed stream start is accepted (200)', (await relayPost(webhookPort, 'e2e-live-1', started, privateKey, 'livestream.status.updated')) === 200);
-    await sleep(900);
-    const on = await page.eval(state);
-    check('relay info: the panel turns live and shows the title from the start event', on.off === false && on.titleHidden === false && on.title === 'E2E stream title', JSON.stringify(on));
-    const uptime = await page.eval(`document.getElementById('uptime').textContent`);
-    check('relay info: the uptime counts from started_at', /^0:01:0\d$/.test(uptime), uptime);
+    const isOn = (v) => v.off === false && v.titleHidden === false && v.title === 'E2E stream title';
+    const on = await settled(() => page.eval(state), isOn);
+    check('relay info: the panel turns live and shows the title from the start event', isOn(on), JSON.stringify(on));
+    const uptime = await settled(() => page.eval(`document.getElementById('uptime').textContent`), (v) => /^0:01:/.test(v));
+    check('relay info: the uptime counts from started_at', /^0:01:[0-3]\d$/.test(uptime), uptime);
 
     const meta = JSON.stringify({ broadcaster, metadata: { title: 'Yeni başlık', language: 'tr', has_mature_content: false, category: { id: 1, name: 'Just Chatting', thumbnail: '' } } });
     await relayPost(webhookPort, 'e2e-meta-1', meta, privateKey, 'livestream.metadata.updated');
-    await sleep(900);
-    const renamed = await page.eval(state);
+    const renamed = await settled(() => page.eval(state), (v) => v.title === 'Yeni başlık');
     check('relay info: a title change updates the title tag', renamed.title === 'Yeni başlık', JSON.stringify(renamed));
 
     const ended = JSON.stringify({ broadcaster, is_live: false, title: 'Yeni başlık', started_at: new Date(Date.now() - 65000).toISOString(), ended_at: new Date().toISOString() });
     await relayPost(webhookPort, 'e2e-live-2', ended, privateKey, 'livestream.status.updated');
-    await sleep(900);
-    const off = await page.eval(state);
+    const off = await settled(() => page.eval(state), (v) => v.off && v.titleHidden);
     check('relay info: the panel hides as soon as the stream ends', off.off === true && off.titleHidden === true, JSON.stringify(off));
     check('relay info: no unexpected errors', unexpected(page.logs).length === 0, short(unexpected(page.logs)));
   } finally {
     await page.close();
+  }
+}
+
+// Every overlay with an event stream open at once, as in a full OBS scene collection. A browser opens at most six
+// connections to one host name, so before each page had a name of its own the seventh hung, and so did every other
+// request to the relay. Pages from the disk and pages the relay serves are both tried.
+async function manyOverlaysChecks(relay, copy, eventsPort, accessKey) {
+  const FILES = ['chat', 'alerts', 'info-panel', 'countdown', 'ticker', 'events', 'leaderboard', 'kicks-bar', 'sub-train'];
+  const { createRelay } = require(path.join(ROOT, 'relay', 'server.js'));
+  const probe = async (label, hub, port, key, open) => {
+    const before = new Set(hub.clients);
+    const fresh = () => Array.from(hub.clients).filter((c) => !before.has(c)).length;
+    const pages = [];
+    try {
+      for (const f of FILES) pages.push(await open(f + '.html'));
+      check(`${label}: nine overlays hold an event stream at the same time`, (await settled(fresh, (n) => n >= FILES.length)) === FILES.length, `connected=${fresh()}`);
+      const other = await pages[pages.length - 1].eval(`fetch('http://127.0.0.1:${port}/settings/rev?key=${key}', { signal: AbortSignal.timeout(15000) }).then((r) => r.status, (e) => e.name)`);
+      check(`${label}: the relay still answers their other requests`, other === 200, String(other));
+      const logs = pages.flatMap((p) => unexpected(p.logs));
+      check(`${label}: no unexpected errors`, logs.length === 0, short(logs).split(key).join('***'));
+    } finally {
+      for (const p of pages) await p.close();
+    }
+  };
+  await probe('many overlays from disk', relay, eventsPort, accessKey, (f) => openPageFrom(copy, f, '?dil=en', [520, 200]));
+
+  const configRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kick-many-'));
+  fs.writeFileSync(path.join(configRoot, 'AYARLAR.js'), `window.KICK_OVERLAY_AYARLAR = {\n  channel: "${CHANNEL}",\n  announcements: "One line"\n};\n`);
+  const quiet = { log() {}, warn() {}, error() {} };
+  const key = crypto.randomBytes(16).toString('hex');
+  const channel = fs.readFileSync(path.join(__dirname, 'fixtures', 'kick-v2-channel-offline.json'), 'utf8');
+  const served = createRelay({ publicKeyPem: 'unused', webhookPort: 0, eventsPort: 0, broadcasterUserId: '113812015', accessKey: key, credentials: false, configRoot, logger: quiet, fetchImpl: async () => new Response(channel, { status: 200 }) });
+  const ports = await served.start();
+  try {
+    await probe('many overlays from the relay', served, ports.eventsPort, key, (f) => openUrl(`http://127.0.0.1:${ports.eventsPort}/${f}`, [520, 200], ['*://kick.com/*', '*://*.kick.com/*']));
+  } finally {
+    served.stop();
+    fs.rmSync(configRoot, { recursive: true, force: true });
   }
 }
 
@@ -812,8 +874,7 @@ async function studioRelayChecks(copy, eventsPort) {
   try {
     await sleep(1500);
     await st.eval(`(() => { const i = document.getElementById('relayAdresi'); i.value = 'http://127.0.0.1:${eventsPort}'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('relayKontrol').click(); return true; })()`);
-    await sleep(1500);
-    const d = await st.eval(`({ status: document.getElementById('relay-durum').className, lines: Array.from(document.querySelectorAll('#relay-tani li')).map((li) => li.className + ' ' + li.textContent) })`);
+    const d = await settled(() => st.eval(`({ status: document.getElementById('relay-durum').className, lines: Array.from(document.querySelectorAll('#relay-tani li')).map((li) => li.className + ' ' + li.textContent) })`), (v) => v.lines.length >= 4);
     const line = (re) => d.lines.find((l) => re.test(l)) || '';
     check('studio relay check: the relay answers with at least the four diagnosis lines', /is-ok/.test(d.status) && d.lines.length >= 4, JSON.stringify(d));
     check('studio relay check: same version, channel id known, a verified event seen', /^is-ok/.test(line(/version|sürüm/i)) && /^is-ok/.test(line(/channel id|Kanal kimliği/i)) && /^is-ok/.test(line(/Kick event|olay/i)), JSON.stringify(d.lines));
@@ -830,8 +891,7 @@ async function studioRelayChecks(copy, eventsPort) {
     bare.logger.error('Tunnel stopped (exit 1); starting it again in 2 s.');
     try {
       await st.eval(`(() => { const i = document.getElementById('relayAdresi'); i.value = 'http://127.0.0.1:${p2.eventsPort}'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('relayKontrol').click(); return true; })()`);
-      await sleep(1500);
-      const d2 = await st.eval(`Array.from(document.querySelectorAll('#relay-tani li')).map((li) => li.className + ' ' + li.textContent)`);
+      const d2 = await settled(() => st.eval(`Array.from(document.querySelectorAll('#relay-tani li')).map((li) => li.className + ' ' + li.textContent)`), (v) => v.some((l) => l.includes('quiet-river-1234')));
       check('studio relay check: an unknown channel id is an error that says how to fix it', d2.some((l) => /^is-err/.test(l) && /RELAY_BROADCASTER_ID/.test(l)), JSON.stringify(d2));
       check('studio relay check: the tunnel line gives the exact Webhook URL for the Kick app', d2.some((l) => /^is-ok/.test(l) && l.includes('https://quiet-river-1234.trycloudflare.com/kick/webhook')), JSON.stringify(d2));
       check('studio relay check: a recent relay error is shown as an error line', d2.some((l) => /^is-err/.test(l) && /Tunnel stopped/.test(l)), JSON.stringify(d2));
@@ -845,7 +905,7 @@ async function studioRelayChecks(copy, eventsPort) {
 }
 
 // The studio as the relay serves it (the recommended setup), on a relay that reads `settingsJs` as its AYARLAR.js.
-async function servedStudio(settingsJs, run) {
+async function servedStudio(settingsJs, ready, run) {
   const { createRelay } = require(path.join(ROOT, 'relay', 'server.js'));
   const configRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kick-first-run-'));
   fs.writeFileSync(path.join(configRoot, 'AYARLAR.js'), settingsJs);
@@ -854,9 +914,10 @@ async function servedStudio(settingsJs, run) {
   const { eventsPort } = await relay.start();
   const st = await openUrl(`http://127.0.0.1:${eventsPort}/studio.html`, [1280, 900]);
   try {
-    await sleep(2000);
-    const state = await st.eval(`({ langs: Array.from(navigator.languages || [navigator.language]), language: (document.querySelector('input[name="dil"]:checked') || {}).value, saveBar: !document.getElementById('kaydetCubuk').hidden })`);
-    await run(state, st);
+    const read = () => st.eval(`({ langs: Array.from(navigator.languages || [navigator.language]), language: (document.querySelector('input[name="dil"]:checked') || {}).value, saveBar: !(document.getElementById('kaydetCubuk') || { hidden: true }).hidden })`);
+    await settled(read, ready);
+    await sleep(1500);   // whatever still changes after that would be a fault
+    await run(await read(), st);
   } finally {
     await st.close();
     relay.stop();
@@ -867,24 +928,23 @@ async function servedStudio(settingsJs, run) {
 // First run on the relay: the settings file of a fresh download already names the default label language.
 async function firstRunChecks() {
   const shipped = fs.readFileSync(path.join(ROOT, 'AYARLAR.js'), 'utf8');
-  await servedStudio(shipped, async (s, st) => {
+  await servedStudio(shipped, (s) => s.saveBar, async (s, st) => {
     const want = s.langs.map((l) => String(l).slice(0, 2).toLowerCase()).find((l) => ['tr', 'en', 'es', 'pt', 'de', 'ar'].includes(l)) || 'en';
     check('studio on the relay: a fresh download starts on the browser\'s label language', s.language === want, JSON.stringify(s));
     check('studio on the relay: that first language shows as an unsaved change', s.saveBar === true, JSON.stringify(s));
     check('studio on the relay: no unexpected errors', unexpected(st.logs).length === 0, short(unexpected(st.logs)));
   });
-  await servedStudio(`window.KICK_OVERLAY_AYARLAR = {\n  channel: "${CHANNEL}",\n  language: "both"\n};\n`, async (s) => {
+  await servedStudio(`window.KICK_OVERLAY_AYARLAR = {\n  channel: "${CHANNEL}",\n  language: "both"\n};\n`, (s) => s.language === 'both', async (s) => {
     check('studio on the relay: a set-up relay keeps both languages, with nothing to save', s.language === 'both' && s.saveBar === false, JSON.stringify(s));
   });
 }
 
 // Alerts on the same relay: signed follow, gift and a hostile name, shown one at a time and only as text.
-async function alertRelayChecks(copy, webhookPort, privateKey) {
-  const al = await openPageFrom(copy, 'alerts.html', '?uyariSn=3&dil=en', [640, 200]);
+async function alertRelayChecks(relay, copy, webhookPort, privateKey) {
+  const al = await openOnRelay(relay, copy, 'alerts.html', '?uyariSn=3&dil=en', [640, 200]);
   const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `webhook-${name}.json`), 'utf8'));
   const forUs = (obj) => JSON.stringify(Object.assign(obj, { broadcaster: Object.assign(obj.broadcaster, { user_id: 113812015 }) }));
   try {
-    await sleep(2000);
     const follow = fixture('channel-followed');
     follow.follower.username = 'alert_fan';
     check('relay alerts: a signed follow is accepted (200)', (await relayPost(webhookPort, 'e2e-al-1', forUs(follow), privateKey, 'channel.followed')) === 200);
@@ -892,14 +952,11 @@ async function alertRelayChecks(copy, webhookPort, privateKey) {
     hostile.follower.username = '<img src=x onerror="window.__pwned=1">';
     await relayPost(webhookPort, 'e2e-al-2', forUs(hostile), privateKey, 'channel.followed');
     await relayPost(webhookPort, 'e2e-al-3', forUs(fixture('subscription-gifts-anonymous')), privateKey, 'channel.subscription.gifts');
-    await sleep(800);
-    const first = await al.eval(`({ live: document.querySelectorAll('.ko-alert:not(.is-out)').length, name: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || '' })`);
+    const first = await settled(() => al.eval(`({ live: document.querySelectorAll('.ko-alert:not(.is-out)').length, name: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || '' })`), (v) => v.name !== '');
     check('relay alerts: the follow is on screen, one card at a time while two wait', first.live === 1 && first.name === 'alert_fan', JSON.stringify(first));
-    await sleep(3800);
-    const second = await al.eval(`({ name: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || '', imgs: document.querySelectorAll('#stage img').length, pwned: window.__pwned === 1 })`);
+    const second = await settled(() => al.eval(`({ name: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || '', imgs: document.querySelectorAll('#stage img').length, pwned: window.__pwned === 1 })`), (v) => v.name !== '' && v.name !== 'alert_fan');
     check('relay alerts: a name with markup is shown as text, never run', second.name.startsWith('<img') && second.imgs === 0 && !second.pwned, JSON.stringify(second));
-    await sleep(3800);
-    const third = await al.eval(`({ name: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || '', detail: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-detail') || {}).textContent || '' })`);
+    const third = await settled(() => al.eval(`({ name: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || '', detail: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-detail') || {}).textContent || '' })`), (v) => v.name !== '' && !v.name.startsWith('<img'));
     check('relay alerts: an anonymous gift follows in order, counting its giftees', third.name === 'Anonymous' && third.detail === 'gifted 2 subs', JSON.stringify(third));
     check('relay alerts: no unexpected errors', unexpected(al.logs).length === 0, short(unexpected(al.logs)));
   } finally {
@@ -907,36 +964,33 @@ async function alertRelayChecks(copy, webhookPort, privateKey) {
   }
 
   // A follow raid: one shows, 25 wait, and every later arrival drops the oldest waiting follow.
-  const raid = await openPageFrom(copy, 'alerts.html', '?uyariSn=30&debug=1', [640, 200]);
+  const raid = await openOnRelay(relay, copy, 'alerts.html', '?uyariSn=30&debug=1', [640, 200]);
   try {
-    await sleep(2000);
     for (let i = 0; i < 30; i++) {
       const f = fixture('channel-followed');
       f.follower.username = 'raider_' + i;
       await relayPost(webhookPort, 'e2e-raid-' + i, forUs(f), privateKey, 'channel.followed');
     }
     await relayPost(webhookPort, 'e2e-raid-gift', forUs(fixture('subscription-gifts')), privateKey, 'channel.subscription.gifts');
-    await sleep(1200);
-    const dbg = await raid.eval(`(document.querySelector('.ko-debug') || {}).textContent || ''`);
-    check('relay alerts: a raid keeps the queue at 25 and counts every dropped arrival', /queued: 25$/m.test(dbg) && /dropped: 5$/m.test(dbg), JSON.stringify(dbg));
+    const full = (v) => /queued: 25$/m.test(v) && /dropped: 5$/m.test(v);
+    const dbg = await settled(() => raid.eval(`(document.querySelector('.ko-debug') || {}).textContent || ''`), full);
+    check('relay alerts: a raid keeps the queue at 25 and counts every dropped arrival', full(dbg), JSON.stringify(dbg));
   } finally {
     await raid.close();
   }
 }
 
 // The studio's test buttons: POST /test-alert reaches the open alerts page, with art from alerts/ and a sound.
-async function testAlertChecks(copy, eventsPort, accessKey) {
+async function testAlertChecks(relay, copy, eventsPort, accessKey) {
   fs.mkdirSync(path.join(copy, 'alerts'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'branding', 'logo-512.png'), path.join(copy, 'alerts', 'follow.png'));
-  const al = await openPageFrom(copy, 'alerts.html', '?uyariSn=3&debug=1&dil=en', [640, 200]);
+  const al = await openOnRelay(relay, copy, 'alerts.html', '?uyariSn=10&debug=1&dil=en', [640, 200]);
   try {
-    await sleep(2500);
     const res = await fetch(`http://127.0.0.1:${eventsPort}/test-alert?kind=follow&key=${accessKey}`, { method: 'POST' });
     check('test alert: the relay accepts it for the connected page', res.status === 200 && (await res.json()).clients >= 1, `status=${res.status}`);
-    await sleep(1000);
-    const card = await al.eval(`(() => { const c = document.querySelector('.ko-alert:not(.is-out)'); const m = c && c.querySelector('.ko-alert-media');
+    const card = await settled(() => al.eval(`(() => { const c = document.querySelector('.ko-alert:not(.is-out)'); const m = c && c.querySelector('.ko-alert-media');
       return { name: c ? c.querySelector('.ko-alert-name').textContent : '', media: m ? m.getAttribute('src') : '', icon: !!(c && c.querySelector('.ko-alert-icon')),
-        loaded: !!(m && m.complete && m.naturalWidth > 0), debug: (document.querySelector('.ko-debug') || {}).textContent || '' }; })()`);
+        loaded: !!(m && m.complete && m.naturalWidth > 0), debug: (document.querySelector('.ko-debug') || {}).textContent || '' }; })()`), (v) => v.loaded && /sound:/.test(v.debug));
     check('test alert: the sample shows with the art from alerts/ in place of the icon', card.name === 'TestFollower' && card.media === 'alerts/follow.png' && !card.icon && card.loaded, JSON.stringify(card));
     check('test alert: a live alert plays a sound (built-in tone without a file)', /sound: tone$/m.test(card.debug), JSON.stringify(card.debug));
     check('test alert: no unexpected errors', unexpected(al.logs).length === 0, short(unexpected(al.logs)));
@@ -945,32 +999,37 @@ async function testAlertChecks(copy, eventsPort, accessKey) {
   }
 }
 
+// Presses a dock button once it can be pressed. The relay takes one dock command every 300 ms and refuses a faster one.
+async function press(dock, id) {
+  await sleep(400);
+  await settled(() => dock.eval(`!document.getElementById('${id}').disabled`), Boolean);
+  await dock.eval(`document.getElementById('${id}').click()`);
+}
+
 // The OBS dock drives the open alerts page through the relay: pause holds alerts back, resume lets them through.
-async function dockChecks(copy) {
-  const al = await openPageFrom(copy, 'alerts.html', '?uyariSn=3&debug=1&dil=en', [640, 200]);
+async function dockChecks(relay, copy) {
+  // 30 s per card: an alert that leaves within a few seconds was skipped, not timed out.
+  const al = await openOnRelay(relay, copy, 'alerts.html', '?uyariSn=30&debug=1&dil=en', [640, 200]);
   const dock = await openPageFrom(copy, 'dock.html', '?dil=en', [320, 520]);
   const card = () => al.eval(`(document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || ''`);
   try {
-    await sleep(4500);   // the earlier test alert leaves the screen
-    const st = await dock.eval(`({ text: document.getElementById('status-text').textContent, dot: document.getElementById('dot').className, enabled: !document.getElementById('pause').disabled })`);
+    const st = await settled(() => dock.eval(`({ text: document.getElementById('status-text').textContent, dot: document.getElementById('dot').className, enabled: !document.getElementById('pause').disabled })`), (v) => v.dot === 'ok' && v.enabled);
     check('dock: shows the relay as running with an overlay connected', /^Running · v/.test(st.text) && st.dot === 'ok' && st.enabled, JSON.stringify(st));
-    await dock.eval(`document.getElementById('pause').click()`);
-    await sleep(2000);
+    const debug = () => al.eval(`(document.querySelector('.ko-debug') || {}).textContent || ''`);
+    await press(dock, 'pause');
+    await settled(debug, (v) => /paused: true/.test(v));
     await dock.eval(`Array.from(document.querySelectorAll('#tests button')).find((b) => b.textContent === 'Gift').click()`);
-    await sleep(1200);
+    await settled(debug, (v) => /queued: 1/.test(v));
     const held = await al.eval(`({ name: (document.querySelector('.ko-alert:not(.is-out) .ko-alert-name') || {}).textContent || '', debug: (document.querySelector('.ko-debug') || {}).textContent || '' })`);
-    const pauseLabel = await dock.eval(`document.getElementById('pause').textContent`);
+    const pauseLabel = await settled(() => dock.eval(`document.getElementById('pause').textContent`), (v) => v === 'Resume');
     check('dock: pause holds a new alert back on the alerts page', held.name === '' && /paused: true/.test(held.debug) && /queued: 1/.test(held.debug) && pauseLabel === 'Resume', JSON.stringify({ held, pauseLabel }));
-    await dock.eval(`document.getElementById('pause').click()`);
-    await sleep(1200);
-    check('dock: resume shows the held alert', (await card()) === 'TestGifter');
-    await dock.eval(`document.getElementById('skip').click()`);
-    await sleep(900);
-    check('dock: skip takes the alert off screen early', (await card()) === '');
-    await sleep(800);
-    await dock.eval(`document.getElementById('replay').click()`);
-    await sleep(1200);
-    check('dock: replay shows the last alert again', (await card()) === 'TestGifter');
+    await press(dock, 'pause');
+    check('dock: resume shows the held alert', (await settled(card, (v) => v !== '')) === 'TestGifter');
+    await press(dock, 'skip');
+    check('dock: skip takes the alert off screen early', (await settled(card, (v) => v === '', 10000)) === '');
+    await settled(() => al.eval(`document.querySelectorAll('.ko-alert').length === 0`), Boolean);
+    await press(dock, 'replay');
+    check('dock: replay shows the last alert again', (await settled(card, (v) => v !== '')) === 'TestGifter');
     check('dock: no unexpected errors', unexpected(dock.logs).length === 0 && unexpected(al.logs).length === 0, short(unexpected(dock.logs).concat(unexpected(al.logs))));
   } finally {
     await dock.close();
@@ -980,7 +1039,7 @@ async function dockChecks(copy) {
 
 // Text-to-speech and hidden rewards on the alerts page. The browser's speech engine is replaced by a recorder,
 // so the check sees exactly what would be read without playing sound.
-async function speechChecks(copy, webhookPort, privateKey) {
+async function speechChecks(relay, copy, webhookPort, privateKey) {
   const preload = `
     window.__spoken = []; window.__cancels = 0; window.__names = [];
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
@@ -990,11 +1049,10 @@ async function speechChecks(copy, webhookPort, privateKey) {
     new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) {
       const el = n.querySelector && n.querySelector('.ko-alert-name'); if (el) window.__names.push(el.textContent);
     } }).observe(document, { childList: true, subtree: true });`;
-  const al = await openPageFrom(copy, 'alerts.html', '?uyariSn=3&dil=en&uyariTts=1&uyariSesSeviye=40&uyariTtsYasak=forbidden&uyariOdulGizle=' + encodeURIComponent('hydrate | Stretch'), [640, 200], null, preload);
+  const al = await openOnRelay(relay, copy, 'alerts.html', '?uyariSn=3&dil=en&uyariTts=1&uyariSesSeviye=40&uyariTtsYasak=forbidden&uyariOdulGizle=' + encodeURIComponent('hydrate | Stretch'), [640, 200], preload);
   const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `webhook-${name}.json`), 'utf8'));
   const forUs = (obj) => JSON.stringify(Object.assign(obj, { broadcaster: Object.assign(obj.broadcaster, { user_id: 113812015 }) }));
   try {
-    await sleep(2000);
     const k1 = fixture('kicks-gifted');
     k1.sender.username = 'tts_fan';
     k1.gift.message = 'Great stream https://evil.example/x';
@@ -1012,8 +1070,8 @@ async function speechChecks(copy, webhookPort, privateKey) {
     shown.id = 'e2e-shown-1';
     shown.redeemer.username = 'shown_redeemer';
     await relayPost(webhookPort, 'e2e-rw-2', forUs(shown), privateKey, 'channel.reward.redemption.updated');
-    await sleep(12000);
-    const r = await al.eval(`({ spoken: window.__spoken, names: window.__names })`);
+    // The reward comes last, so everything before it has been shown, read or hidden by then.
+    const r = await settled(() => al.eval(`({ spoken: window.__spoken, names: window.__names })`), (v) => v.names.includes('shown_redeemer') && v.spoken.some((x) => /^shown_redeemer/.test(x.text)), 40000);
     check('speech: a Kicks message is read once, without its link, in the label language, at the alert volume',
       r.spoken.length >= 1 && r.spoken[0].text === 'tts_fan: Great stream' && r.spoken[0].lang === 'en-US' && Math.abs(r.spoken[0].volume - 0.4) < 0.01, JSON.stringify(r.spoken));
     check('speech: a message with a blocked word is shown but not read', r.names.includes('tts_rude') && !r.spoken.some((x) => /tts_rude/.test(x.text)), JSON.stringify(r));
@@ -1026,39 +1084,38 @@ async function speechChecks(copy, webhookPort, privateKey) {
 }
 
 // Recent events and the Kicks leaderboard fed by the relay's stream stats, then cleared from the dock.
-async function statsChecks(copy, webhookPort, privateKey) {
+async function statsChecks(relay, copy, webhookPort, privateKey) {
   const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', `webhook-${name}.json`), 'utf8'));
   const forUs = (obj) => JSON.stringify(Object.assign(obj, { broadcaster: Object.assign(obj.broadcaster, { user_id: 113812015 }) }));
-  const ev = await openPageFrom(copy, 'events.html', '?dil=en&olaySayisi=3', [420, 400]);
-  const lb = await openPageFrom(copy, 'leaderboard.html', '?dil=en&liderTur=kicks&liderSayisi=3', [380, 400]);
-  const kb = await openPageFrom(copy, 'kicks-bar.html', '?dil=en&animasyon=off', [520, 90]);
-  const trn = await openPageFrom(copy, 'sub-train.html', '?dil=en&trenSn=300', [520, 90]);
+  const ev = await openOnRelay(relay, copy, 'events.html', '?dil=en&olaySayisi=3', [420, 400]);
+  const lb = await openOnRelay(relay, copy, 'leaderboard.html', '?dil=en&liderTur=kicks&liderSayisi=3', [380, 400]);
+  const kb = await openOnRelay(relay, copy, 'kicks-bar.html', '?dil=en&animasyon=off', [520, 90]);
+  const trn = await openOnRelay(relay, copy, 'sub-train.html', '?dil=en&trenSn=300', [520, 90]);
   const dock = await openPageFrom(copy, 'dock.html', '?dil=en', [320, 760]);
   const rows = `Array.from(document.querySelectorAll('.ko-item')).map((r) => r.textContent.trim())`;
   try {
-    await sleep(2500);
+    await settled(() => dock.eval(`!document.getElementById('st-reset').disabled`), Boolean);
     const k = fixture('kicks-gifted');
     k.sender.username = 'stats_whale';
     k.gift.amount = 99999;
     check('stats: a signed Kicks gift is accepted', (await relayPost(webhookPort, 'e2e-stats-1', forUs(k), privateKey, 'kicks.gifted')) === 200);
-    await sleep(1500);
-    const evRows = await ev.eval(rows);
+    const evRows = await settled(() => ev.eval(rows), (v) => v.length === 3 && /^stats_whale/.test(v[0]));
     check('events: the new gift is on top and the list keeps olaySayisi rows', evRows.length === 3 && /^stats_whale\s*99,999 Kicks$/.test(evRows[0]), JSON.stringify(evRows));
-    const lbRows = await lb.eval(rows);
+    const lbRows = await settled(() => lb.eval(rows), (v) => /stats_whale/.test(v[0] || ''));
     check('leaderboard: the Kicks board ranks the new sender first', lbRows.length >= 1 && lbRows.length <= 3 && /^1\s*stats_whale\s*99,999 Kicks$/.test(lbRows[0]), JSON.stringify(lbRows));
-    const kbVal = Number((await kb.eval(`document.getElementById('cur').textContent`)).replace(/,/g, ''));
+    const kicks = async () => Number((await kb.eval(`document.getElementById('cur').textContent`)).replace(/,/g, ''));
+    const kbVal = await settled(kicks, (v) => v >= 99999);
     check('kicks-bar: the bar shows the Kicks total of the stream from the relay', kbVal >= 99999, String(kbVal));
     const sub = fixture('subscription-new');
     sub.subscriber.username = 'train_rider';
     await relayPost(webhookPort, 'e2e-train-1', forUs(sub), privateKey, 'channel.subscription.new');
-    await sleep(1500);
-    const trInfo = await trn.eval(`({ idle: document.getElementById('bar').classList.contains('is-idle'), count: document.getElementById('count').textContent, left: document.getElementById('left').textContent })`);
+    const trInfo = await settled(() => trn.eval(`({ idle: document.getElementById('bar').classList.contains('is-idle'), count: document.getElementById('count').textContent, left: document.getElementById('left').textContent })`), (v) => !v.idle && /^(5:00|4:5\d)$/.test(v.left));
     check('sub-train: a subscription starts or extends the train with the full time left', !trInfo.idle && /^×\d+$/.test(trInfo.count) && /^(5:00|4:5\d)$/.test(trInfo.left), JSON.stringify(trInfo));
     await kb.shot('kicks-bar-relay.png');
     await trn.shot('sub-train-relay.png');
-    const late = await openPageFrom(copy, 'events.html', '?dil=en', [420, 400]);
-    await sleep(2000);
-    check('events: a page opened later gets the list from the relay at once', (await late.eval(rows)).some((r) => /^stats_whale/.test(r)));
+    const late = await openOnRelay(relay, copy, 'events.html', '?dil=en', [420, 400]);
+    const hasWhale = (v) => v.some((r) => /^stats_whale/.test(r));
+    check('events: a page opened later gets the list from the relay at once', hasWhale(await settled(() => late.eval(rows), hasWhale)));
     await late.close();
     await ev.shot('events-relay.png');
     await lb.shot('leaderboard-relay.png');
@@ -1068,12 +1125,11 @@ async function statsChecks(copy, webhookPort, privateKey) {
     await sleep(300);
     check('events: the first dock press only asks to confirm', (await ev.eval(rows)).length === 3 && armed === 'Sure? Press again', armed);
     await dock.eval(`document.getElementById('st-reset').click()`);
-    await sleep(1500);
-    const empty = await ev.eval(`({ rows: document.querySelectorAll('.ko-item').length, empty: (document.querySelector('.ko-empty') || {}).textContent || '' })`);
+    const empty = await settled(() => ev.eval(`({ rows: document.querySelectorAll('.ko-item').length, empty: (document.querySelector('.ko-empty') || {}).textContent || '' })`), (v) => v.rows === 0 && v.empty !== '');
     check('events: a confirmed reset from the dock empties the list', empty.rows === 0 && empty.empty === 'No events yet', JSON.stringify(empty));
-    check('leaderboard: the reset empties the board too', (await lb.eval(`(document.querySelector('.ko-empty') || {}).textContent || ''`)) === 'No one yet');
-    check('kicks-bar: the reset takes the bar back to 0', (await kb.eval(`document.getElementById('cur').textContent`)) === '0');
-    check('sub-train: the reset ends the train', await trn.eval(`document.getElementById('bar').classList.contains('is-idle')`));
+    check('leaderboard: the reset empties the board too', (await settled(() => lb.eval(`(document.querySelector('.ko-empty') || {}).textContent || ''`), (v) => v !== '')) === 'No one yet');
+    check('kicks-bar: the reset takes the bar back to 0', (await settled(kicks, (v) => v === 0)) === 0);
+    check('sub-train: the reset ends the train', await settled(() => trn.eval(`document.getElementById('bar').classList.contains('is-idle')`), Boolean));
     check('stats overlays: no unexpected errors', [ev, lb, kb, trn, dock].every((p) => unexpected(p.logs).length === 0), short([ev, lb, kb, trn, dock].flatMap((p) => unexpected(p.logs))));
   } finally {
     await dock.close();
@@ -1085,31 +1141,30 @@ async function statsChecks(copy, webhookPort, privateKey) {
 }
 
 // Countdown and announcement bar changed from the dock while they run, then set back.
-async function overlayDockChecks(copy) {
-  const cd = await openPageFrom(copy, 'countdown.html', '?dil=en&geriSayimDk=30', [520, 190]);
-  const tk = await openPageFrom(copy, 'ticker.html', '?dil=en&animasyon=off&duyuruMetinleri=' + encodeURIComponent('Original line'), [760, 80]);
+async function overlayDockChecks(relay, copy) {
+  const cd = await openOnRelay(relay, copy, 'countdown.html', '?dil=en&geriSayimDk=30', [520, 190]);
+  const tk = await openOnRelay(relay, copy, 'ticker.html', '?dil=en&animasyon=off&duyuruMetinleri=' + encodeURIComponent('Original line'), [760, 80]);
   const dock = await openPageFrom(copy, 'dock.html', '?dil=en', [320, 760]);
+  const line = () => tk.eval(`document.getElementById('line').textContent`);
   try {
-    await sleep(2500);
+    await settled(() => dock.eval(`!document.getElementById('cd-start').disabled`), Boolean);
     const before = await cd.eval(`document.getElementById('time').textContent`);
     await dock.eval(`document.getElementById('cd-min').value = '2'; document.getElementById('cd-title').value = 'Back in a bit'; document.getElementById('cd-start').click()`);
-    await sleep(1500);
-    const after = await cd.eval(`({ time: document.getElementById('time').textContent, title: document.getElementById('title').textContent })`);
-    check('dock countdown: a running countdown restarts with the dock\'s minutes and title', /^30:00|^29:5/.test(before) && /^0[12]:[0-5]\d$/.test(after.time) && after.title === 'Back in a bit', JSON.stringify({ before, after }));
-    await dock.eval(`document.getElementById('tk-lines').value = 'Dock line one | Dock line two'; document.getElementById('tk-send').click()`);
-    await sleep(1500);
-    check('dock ticker: the announcement bar switches to the dock\'s lines', (await tk.eval(`document.getElementById('line').textContent`)) === 'Dock line one');
-    const late = await openPageFrom(copy, 'ticker.html', '?dil=en&animasyon=off&duyuruMetinleri=' + encodeURIComponent('Original line'), [760, 80]);
-    await sleep(2500);
-    check('dock ticker: a ticker opened later gets the dock\'s lines from the relay', (await late.eval(`document.getElementById('line').textContent`)) === 'Dock line one');
+    const after = await settled(() => cd.eval(`({ time: document.getElementById('time').textContent, title: document.getElementById('title').textContent })`), (v) => /^0[12]:/.test(v.time) && v.title === 'Back in a bit');
+    check('dock countdown: a running countdown restarts with the dock\'s minutes and title', /^30:00|^29:/.test(before) && /^0[12]:[0-5]\d$/.test(after.time) && after.title === 'Back in a bit', JSON.stringify({ before, after }));
+    await dock.eval(`document.getElementById('tk-lines').value = 'Dock line one | Dock line two'`);
+    await press(dock, 'tk-send');
+    check('dock ticker: the announcement bar switches to the dock\'s lines', (await settled(line, (v) => v === 'Dock line one')) === 'Dock line one');
+    const late = await openOnRelay(relay, copy, 'ticker.html', '?dil=en&animasyon=off&duyuruMetinleri=' + encodeURIComponent('Original line'), [760, 80]);
+    const isDockLine = (v) => v.startsWith('Dock line');   // the two lines take turns
+    check('dock ticker: a ticker opened later gets the dock\'s lines from the relay', isDockLine(await settled(() => late.eval(`document.getElementById('line').textContent`), isDockLine)));
     await late.close();
     await dock.shot('dock-overlays.png');
     await cd.shot('countdown-from-dock.png');
     await tk.shot('ticker-from-dock.png');
-    await dock.eval(`document.getElementById('tk-reset').click()`);
-    await sleep(1500);
-    check('dock ticker: back to settings shows the page\'s own line again', (await tk.eval(`document.getElementById('line').textContent`)) === 'Original line');
-    const msg = await dock.eval(`document.getElementById('msg').textContent`);
+    await press(dock, 'tk-reset');
+    check('dock ticker: back to settings shows the page\'s own line again', (await settled(line, (v) => v === 'Original line')) === 'Original line');
+    const msg = await settled(() => dock.eval(`document.getElementById('msg').textContent`), (v) => v === 'Done.');
     check('dock: the countdown and ticker requests are confirmed', msg === 'Done.', msg);
     check('dock overlays: no unexpected errors', [cd, tk, dock].every((p) => unexpected(p.logs).length === 0), short([cd, tk, dock].flatMap((p) => unexpected(p.logs))));
   } finally {
