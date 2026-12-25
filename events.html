@@ -20,6 +20,8 @@
 <style>
   html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
   body { position: relative; box-sizing: border-box; padding: 12px; font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  /* Who did it matters more than the detail, so a long line shortens the detail first (112px: icon, gaps, 64px of it). */
+  .ko-item-name { flex-shrink: 0; max-width: calc(100% - 112px); }
 </style>
 </head>
 <body>
@@ -39,6 +41,7 @@
   const list = document.getElementById('list');
   const noteEl = document.getElementById('note');
   const RELAY_DOWN_MS = 5000;
+  let last = null;          // the rows last drawn, so an unrelated stats frame does not redraw them
   let shownKeys = null;     // keys of the rows on screen; null until the first frame, so nothing animates at load
   let stopRelay = null, downTimer = null;
 
@@ -51,6 +54,7 @@
     const el = document.createElement('div');
     el.className = 'ko-item is-' + e.kind + (isNew ? ' is-new' : '');
     el.setAttribute('role', 'listitem');
+    el.dataset.key = keyOf(e);
     const ic = document.createElement('span');
     ic.className = 'ko-item-icon';
     ic.appendChild(K.alertIcon(e.kind));
@@ -66,6 +70,14 @@
 
   function render(stats){
     const items = stats.recent.slice(0, S.olaySayisi);
+    const text = JSON.stringify(items);
+    if (text === last) return;
+    last = text;
+    K.slideRows(list, () => draw(items));
+    K.debug({ events: items.length });
+  }
+
+  function draw(items){
     const keys = new Set(items.map(keyOf));
     list.querySelectorAll('.ko-item, .ko-empty').forEach(el => el.remove());
     if (!items.length) {
@@ -76,7 +88,6 @@
     }
     items.forEach(e => list.appendChild(row(e, shownKeys !== null && !shownKeys.has(keyOf(e)))));
     shownKeys = keys;
-    K.debug({ events: items.length });
   }
 
   function onStatus(st){

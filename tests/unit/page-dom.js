@@ -52,7 +52,7 @@ class El {
       const tag = /^\w+/.exec(rest);
       return (!tag || tag[0] === this.tagName) && !not.some((c) => this.classList.contains(c)) &&
         [...rest.matchAll(/\.([\w-]+)/g)].every((m) => this.classList.contains(m[1])) &&
-        [...rest.matchAll(/\[([\w-]+)\]/g)].every((m) => m[1] in this.attrs);
+        [...rest.matchAll(/\[([\w-]+)\]/g)].every((m) => m[1] in this.attrs || m[1].replace(/^data-/, '') in this.dataset);
     });
   }
   querySelectorAll(selector) { return this.descendants().filter((e) => e.matches(selector)); }

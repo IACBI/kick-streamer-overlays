@@ -40,6 +40,8 @@
   const noteEl = document.getElementById('note');
   const RELAY_DOWN_MS = 5000;
   const KICKS = S.liderTur === 'kicks';
+  // Both languages would print the number twice ("10 abonelik / 10 subs") and leave no room for the name.
+  const ONE = S.dil === 'both' ? Object.assign({}, S, { dil: 'en' }) : S;
   let last = null;          // the board's text last drawn, so an unrelated stats frame does not redraw it
   let stopRelay = null, downTimer = null;
 
@@ -49,7 +51,7 @@
 
   function value(x){
     if (KICKS) return K.t(S, 'event.kicks', { n: x.amount });
-    return K.t(S, 'board.subs', { n: x.count });
+    return K.t(ONE, 'board.subs', { n: x.count });
   }
 
   function render(stats){
@@ -58,6 +60,12 @@
     if (text === last) return;
     const first = last === null;
     last = text;
+    K.slideRows(list, () => draw(board, first));
+    K.debug({ board: board.length, type: S.liderTur });
+  }
+
+  function draw(board, first){
+    const known = new Set(Array.from(list.querySelectorAll('.ko-item'), el => el.dataset.key));
     list.querySelectorAll('.ko-item, .ko-empty').forEach(el => el.remove());
     if (!board.length) {
       const empty = document.createElement('div');
@@ -67,7 +75,8 @@
     }
     board.forEach((x, i) => {
       const el = document.createElement('div');
-      el.className = 'ko-item' + (first ? '' : ' is-new');
+      el.className = 'ko-item' + (first || known.has(x.name) ? '' : ' is-new');
+      el.dataset.key = x.name;
       el.setAttribute('role', 'listitem');
       const rank = document.createElement('span');
       rank.className = 'ko-rank';
@@ -81,7 +90,6 @@
       el.append(rank, name, v);
       list.appendChild(el);
     });
-    K.debug({ board: board.length, type: S.liderTur });
   }
 
   function onStatus(st){

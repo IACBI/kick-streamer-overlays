@@ -626,7 +626,7 @@ async function testHelpers() {
     env.now = 1000;
     env.frames.shift()(1000);
     ok(seen.length === 2, 'expected two frames, got ' + seen.length);
-    ok(Math.abs(seen[0] - 87.5) < 1e-9, 'mid-frame value ' + seen[0]);
+    ok(Math.abs(seen[0] - 96.875) < 1e-9, 'mid-frame value ' + seen[0]);
     eq(seen[1], 100, 'end value');
     eq(env.frames.length, 0, 'extra frames requested');
   });

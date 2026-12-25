@@ -157,6 +157,42 @@ async function testPageRelayFrames() {
     }
   });
 
+  await check('events and leaderboard: rows that stay keep their place, only new ones enter', () => {
+    const isNew = (p) => p.$('list').querySelectorAll('.ko-item').map((el) => [el.dataset.key.split('|').includes('Mia') || el.dataset.key === 'Mia', el.classList.contains('is-new')]);
+    const board = openPage('leaderboard.html', { settings: S({ dil: 'both' }) });
+    board.relay('stats', { topGifters: [{ name: 'Mia', count: 3 }] });
+    eq(isNew(board), [[true, true]], 'enters');
+    ok(/3 subs$/.test(board.$('list').textContent) && !/abonelik/.test(board.$('list').textContent), 'the count is printed once in the bilingual setting');
+    board.relay('stats', { topGifters: [{ name: 'Alex', count: 9 }, { name: 'Mia', count: 4 }] });
+    eq(isNew(board), [[false, true], [true, false]], 'leaderboard');
+    const events = openPage('events.html', { settings: S() });
+    const mia = { kind: 'follow', name: 'Mia', at: 5 };
+    events.relay('stats', { recent: [mia] });
+    const row = events.$('list').querySelector('.ko-item');
+    events.relay('stats', { recent: [mia], totals: { kicks: 5 } });
+    ok(events.$('list').querySelector('.ko-item') === row, 'an unrelated frame leaves the rows alone');
+    events.relay('stats', { recent: [{ kind: 'follow', name: 'Alex', at: 9 }, mia] });
+    eq(isNew(events).map((x) => x[1]), [true, false], 'events');
+  });
+
+  await check('leaderboard: a row that moved glides from its old place, but not with animations low or off', () => {
+    for (const [animasyon, moves] of [['normal', 2], ['low', 0], ['off', 0]]) {
+      const p = openPage('leaderboard.html', { settings: S({ animasyon }) });
+      const El = p.ctx.Element, glides = [];
+      const list = p.$('list');
+      El.prototype.animate = function (frames) { glides.push([this.dataset.key, frames[0].transform]); };
+      El.prototype.getBoundingClientRect = function () { return { top: Math.max(0, list.children.indexOf(this)) * 30 }; };
+      try {
+        p.relay('stats', { topGifters: [{ name: 'Mia', count: 3 }, { name: 'Alex', count: 2 }] });
+        p.relay('stats', { topGifters: [{ name: 'Alex', count: 5 }, { name: 'Mia', count: 3 }] });
+      } finally {
+        delete El.prototype.animate;
+        El.prototype.getBoundingClientRect = () => ({ width: 0, top: 0, left: 0, bottom: 0, right: 0 });
+      }
+      eq(glides, moves ? [['Alex', 'translateY(30px)'], ['Mia', 'translateY(-30px)']] : [], animasyon);
+    }
+  });
+
   await check('info-panel: a new title from the relay is not flipped back by a poll with older Kick data', async () => {
     let title = 'Old title';
     const net = fakeNet((c) => (c.url.includes('/health') ? HEALTH({ live: true, channel: false }) : jsonRes({
@@ -194,6 +230,17 @@ async function testPageRelayFrames() {
     p.relay('stats', { now, subTimes: [{ at: now, n: 2 }] });
     ok(!p.$('bar').classList.contains('is-idle'), 'train shown');
     eq([p.$('count').textContent, p.$('left').textContent], ['×2', '2:00'], 'count and time left');
+    await p.clock.advance(30000);
+    const fill = () => Number(p.$('fill').style['--fill']);
+    ok(Math.abs(fill() - 0.75) < 0.01, 'a quarter has drained: ' + fill());
+    const later = now + 30000;
+    p.relay('stats', { now: later, subTimes: [{ at: now, n: 2 }, { at: later, n: 1 }] });
+    const refilled = fill();
+    ok(refilled > 0.99 && p.$('fill').classList.contains('is-refill'), 'a new sub refills it in one move');
+    await p.clock.advance(300);
+    eq(fill(), refilled, 'the ticks do not cut the move short');
+    await p.clock.advance(1000);
+    ok(fill() < refilled && !p.$('fill').classList.contains('is-refill'), 'then it drains again');
     const ar = openPage('sub-train.html', { settings: S({ dil: 'ar' }) });
     ar.relay('stats', { subTimes: [{ at: ar.clock.t, n: 7 }] });
     eq(ar.$('count').textContent, '\u200E×7', 'the sign stays in front in Arabic');
@@ -341,6 +388,20 @@ async function testDock() {
     p.$('cd-start').click();
     await p.clock.advance(50);
     eq(sent, ['/overlay?target=countdown&minutes=0&title='], 'sent');
+  });
+
+  await check('dock: the reset button looks armed only while it waits for the second press', async () => {
+    const { p, sent } = await dock();
+    const reset = p.$('st-reset');
+    const armed = () => reset.classList.contains('armed');
+    reset.click();
+    eq([armed(), sent.length], [true, 0], 'first press');
+    reset.click();
+    await p.clock.advance(50);
+    eq([armed(), sent.length], [false, 1], 'second press sends');
+    reset.click();
+    await p.clock.advance(10000);
+    eq([armed(), sent.length], [false, 1], 'left alone it disarms');
   });
 
   await check('dock: a button keeps the keyboard focus after its request, unless the user moved on', async () => {

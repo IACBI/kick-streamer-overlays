@@ -32,6 +32,8 @@
   .ko-goal { font-variant-numeric: tabular-nums; }
   /* The fill drains in small linear steps, one per tick, so it never jumps and always shows the time left. */
   #fill { transition: transform 250ms linear; }
+  /* A new sub: one eased move back up (REFILL_MS below), not a jump at the pace of a tick. */
+  #fill.is-refill { transition: transform 600ms var(--ko-ease-out); }
   body.motion-off #fill { transition: none; }
   [hidden] { display: none !important; }
 </style>
@@ -62,6 +64,7 @@
   const elNote = document.getElementById('note');
   const WINDOW_MS = S.trenSn * 1000;
   const TICK_MS = 250;
+  const REFILL_MS = 600;      // #fill.is-refill above
   const RELAY_DOWN_MS = 5000;
   const SLEEP_MS = 600;       // longer than every exit transition in themes.css
   let times = [];
@@ -83,6 +86,7 @@
     else elBar.classList.remove('is-asleep');
   }
 
+  let refillUntil = 0;      // while a new sub refills the bar, the ticks leave the fill alone
   function tick(){
     const now = Date.now();
     if (!train || now >= train.endsAt) {
@@ -95,7 +99,20 @@
     }
     const left = clock(train.endsAt - now);
     if (elLeft.textContent !== left) elLeft.textContent = left;
-    elFill.style.setProperty('--fill', String(Math.max(0, Math.min(1, (train.endsAt - now) / WINDOW_MS)).toFixed(4)));
+    if (now < refillUntil) return;
+    elFill.classList.remove('is-refill');
+    setLeft(train.endsAt - now);
+  }
+
+  function setLeft(ms){
+    elFill.style.setProperty('--fill', Math.max(0, Math.min(1, ms / WINDOW_MS)).toFixed(4));
+  }
+
+  // One eased move up to where the fill will be when the move ends; the ticks then go on from there.
+  function refill(){
+    refillUntil = Date.now() + REFILL_MS;
+    elFill.classList.add('is-refill');
+    setLeft(train.endsAt - refillUntil);
   }
 
   function update(){
@@ -107,7 +124,7 @@
     if (changed) {
       elCount.textContent = K.ltr(S, '×' + K.fmt(train.count));
       setIdle(false);
-      if (grew) { elBar.classList.remove('ko-bump'); void elBar.offsetWidth; elBar.classList.add('ko-bump'); }
+      if (grew) { elBar.classList.remove('ko-bump'); void elBar.offsetWidth; elBar.classList.add('ko-bump'); refill(); }
     }
     if (tickTimer === null) tickTimer = setInterval(tick, TICK_MS);
     tick();
