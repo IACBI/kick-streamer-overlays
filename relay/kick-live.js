@@ -103,7 +103,8 @@ function createKickLive(o) {
   const socketUrl = o.socketUrl || SOCKET_URL;
   const random = o.random || Math.random;
   let room = '', channel = '', ws = null, timer = null, idle = null, retryMs = MIN_RETRY_MS, openedAt = 0;
-  let state = 'off', stopped = true, lastError = '', warned = '';
+  let state = 'off', stopped = true, lastError = '', warned = '', eventWarned = false;
+  let generation = 0;     // goes up on every follow and stop, so a connect that was waiting for its token knows it is stale
 
   function setState(s) {
     if (s === state) return;
@@ -114,9 +115,10 @@ function createKickLive(o) {
   // One line per kind of failure, not one per retry: a down feed must not flood the relay log.
   // Kick's error texts end up in the message, so line breaks and other control characters are removed: a
   // crafted reason must not forge extra log lines or reach the studio's relay check as more than one line.
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point here
+  const oneLine = (msg) => String(msg).replace(/\r|\n/g, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
   function fail(msg) {
-    // eslint-disable-next-line no-control-regex -- matching control characters is the point here
-    const clean = String(msg).replace(/\r|\n/g, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
+    const clean = oneLine(msg);
     lastError = clean;
     if (warned !== clean) { warned = clean; o.logger.warn('  Kick live feed: ' + clean + ' Retrying by itself.'); }
   }
@@ -191,16 +193,22 @@ function createKickLive(o) {
     if (!isObj(pub) || typeof pub.event !== 'string') return;
     let body = pub.data;
     if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { return; } }
-    const ev = normalizeLive(pub.event, body);
-    if (ev) o.onEvent(ev);
+    // This runs inside the socket's message handler, where a throw would end the process.
+    try {
+      const ev = normalizeLive(pub.event, body);
+      if (ev) o.onEvent(ev);
+    } catch (e) {
+      if (!eventWarned) { eventWarned = true; o.logger.warn(`  Kick live feed: an event could not be handled and was skipped (${oneLine(e && e.message)}).`); }
+    }
   }
 
   async function connect() {
     if (stopped) return;
     if (!WS) { fail('this Node.js has no WebSocket (Node.js 22 or newer is needed).'); setState('off'); return; }
+    const mine = generation;
     let tk;
-    try { tk = await token(); } catch (e) { fail(e && e.name === 'AbortError' ? 'token request timed out.' : (e && e.message) || 'token request failed.'); retry(); return; }
-    if (stopped) return;
+    try { tk = await token(); } catch (e) { if (mine !== generation) return; fail(e && e.name === 'AbortError' ? 'token request timed out.' : (e && e.message) || 'token request failed.'); retry(); return; }
+    if (mine !== generation) return;
     try { ws = new WS(socketUrl); } catch (e) { fail('could not open the socket.'); retry(); return; }
     alive();
     ws.onopen = () => ws.send(JSON.stringify({ id: 1, connect: { token: tk, name: 'js' } }));
@@ -226,12 +234,13 @@ function createKickLive(o) {
       this.stop();
       room = next; channel = nextCh;
       if (!room || !/^\d{1,15}$/.test(room)) { room = ''; channel = ''; return; }
-      stopped = false; retryMs = MIN_RETRY_MS; warned = '';
+      stopped = false; retryMs = MIN_RETRY_MS; warned = ''; eventWarned = false;
       setState('connecting');
       connect();
     },
     stop() {
       stopped = true;
+      generation += 1;
       clearTimeout(timer);
       close();
       setState('off');
