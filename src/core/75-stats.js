@@ -78,7 +78,7 @@
   function sampleStats(nowMs) {
     var now = nowMs || Date.now();
     return parseStats({
-      totals: { follows: 18, subs: 6, gifted: 15, kicks: 2650 },
+      totals: { follows: 18, subs: 6, gifted: 21, kicks: 2890 },
       recent: [
         { kind: 'kicks', name: 'Luna', amount: 500, at: now - 20000 },
         { kind: 'gift', name: 'Alex', count: 5, at: now - 80000 },
@@ -91,8 +91,10 @@
         { kind: 'follow', name: 'Ivy', at: now - 500000 },
         { kind: 'follow', name: 'Theo', at: now - 560000 }
       ],
-      topGifters: [{ name: 'Alex', count: 10 }, { name: 'Mia', count: 3 }, { name: 'Kenji', count: 1 }, { name: 'Sora', count: 1 }, { name: 'Ivy', count: 1 }],
-      topKicks: [{ name: 'Luna', amount: 1500 }, { name: 'Noah', amount: 600 }, { name: 'Rin', amount: 300 }, { name: 'Theo', amount: 150 }, { name: 'Mia', amount: 100 }],
+      topGifters: [{ name: 'Alex', count: 10 }, { name: 'Mia', count: 3 }, { name: 'Kenji', count: 1 }, { name: 'Sora', count: 1 }, { name: 'Ivy', count: 1 },
+        { name: 'Zoe', count: 1 }, { name: 'Leo', count: 1 }, { name: 'Nora', count: 1 }, { name: 'Max', count: 1 }, { name: 'Ada', count: 1 }],
+      topKicks: [{ name: 'Luna', amount: 1500 }, { name: 'Noah', amount: 600 }, { name: 'Rin', amount: 300 }, { name: 'Theo', amount: 150 }, { name: 'Mia', amount: 100 },
+        { name: 'Zoe', amount: 80 }, { name: 'Leo', amount: 60 }, { name: 'Nora', amount: 50 }, { name: 'Max', amount: 30 }, { name: 'Ada', amount: 20 }],
       subTimes: [{ at: now - 80000, n: 5 }, { at: now - 140000, n: 1 }]
     });
   }

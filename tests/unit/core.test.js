@@ -298,7 +298,12 @@ async function testReadSettings() {
     eq(anon.name + ' ' + anon.detail, 'Anonymous gifted 5 subs', 'anonymous gift');
     eq(K.eventText(en, { kind: 'kicks', name: 'L', amount: 1500 }).detail, '1,500 Kicks', 'kicks');
     const s = K.sampleStats(1000000);
-    ok(s.recent.length >= 10 && s.topGifters.length >= 5 && s.topKicks.length >= 5, 'sample covers 10 events and 5 names');
+    ok(s.recent.length >= 10 && s.topGifters.length === 10 && s.topKicks.length === 10, 'sample fills both overlays at their maximum of 10');
+    [['topGifters', 'count', 'gifted'], ['topKicks', 'amount', 'kicks']].forEach(([list, field, total]) => {
+      const v = s[list].map((x) => x[field]);
+      eq(v, v.slice().sort((a, b) => b - a), list + ' is in order');
+      eq(v.reduce((a, b) => a + b, 0), s.totals[total], list + ' adds up to the total');
+    });
   });
 
   await check('Turkish capitals match their small letters in the blocked words and the hidden rewards', () => {
@@ -473,6 +478,8 @@ async function testHelpers() {
     eq(K.t({ dil: 'tr' }, 'bar.follower'), 'Takipçi', 'tr');
     eq(K.t({ dil: 'en' }, 'bar.follower'), 'Follower', 'en');
     eq(K.t({ dil: 'both' }, 'bar.follower'), 'Takipçi / Follower', 'both');
+    K.useLang({ dil: 'both' });
+    eq(K.t({ dil: 'both' }, 'event.kicks', { n: 1500 }), '1,500 Kicks', 'the same text in both languages shows once');
     eq(K.t({ dil: 'de' }, 'bar.subscriber'), 'Abonnenten', 'de');
     eq(K.t({ dil: 'xx' }, 'bar.follower'), 'Follower', 'unknown language');
     eq(K.t({ dil: 'en' }, 'no.such.key'), 'no.such.key', 'unknown key');
