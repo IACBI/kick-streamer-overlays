@@ -294,6 +294,20 @@ async function testStudio() {
     ok(!dirty(), 'the second save clears it');
     eq(s.$('kaydet-durum').textContent, s.$('toast').textContent, 'the saved message stays');
   });
+
+  await check('AYARLAR.js lists every public setting, each at its default', () => {
+    const box = {};
+    box.window = box;
+    vm.runInNewContext(fs.readFileSync(SETTINGS_FILE, 'utf8'), box, { filename: SETTINGS_FILE });
+    const raw = box.KICK_OVERLAY_AYARLAR;
+    const { K } = loadCore();
+    const names = K.aliases();
+    const defaults = K.normalize({});
+    const listed = {};
+    Object.keys(raw).forEach((name) => { listed[names[name] || name] = raw[name]; });
+    eq(K.schemaKeys().filter((k) => !(k in listed)), [], 'missing settings');
+    eq(K.schemaKeys().filter((k) => listed[k] !== defaults[k]), [], 'values away from the default');
+  });
 }
 
 module.exports = { testStudio };
