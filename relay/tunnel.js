@@ -78,7 +78,7 @@ function startTunnel(opts) {
     try {
       proc = o.spawnImpl(o.bin, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsHide: true });
     } catch (e) {
-      o.logger.error(`Could not start cloudflared (${e.message}). Install it, or start the tunnel yourself (see README).`);
+      o.logger.error(`Could not start cloudflared (${e.message}). Install it, or start the tunnel yourself (see docs/relay.md).`);
       return;
     }
     child = proc;

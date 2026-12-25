@@ -16,16 +16,38 @@ const FETCH_TIMEOUT_MS = 10000;
 const RELAY_KEY_FILE = 'AYARLAR.relay.js';
 const RELAY_KEY_FORMAT = /^[A-Za-z0-9_-]{32,128}$/;
 
-// Reads window.<key> from a classic settings file. The file is the user's own local config.
-function readSetting(file, key) {
-  if (!fs.existsSync(file)) return undefined;
+/**
+ * The folder with the settings files, the access key and the stats: RELAY_DATA_DIR, else next to the relay. Every
+ * entry point (server, setup, subscribe) uses this one.
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+function dataDir(env) {
+  const dir = (env || process.env).RELAY_DATA_DIR;
+  return dir ? path.resolve(dir) : ROOT;
+}
+
+// The value of window.<key> after running a classic settings script, away from the relay's own context.
+function evalSetting(text, key, filename) {
   const sandbox = { window: {} };
   vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: file, timeout: 1000 });
+  vm.runInContext(text, sandbox, { filename, timeout: 1000 });
   return sandbox.window[key];
 }
 
-// Same normalization as the overlay's "kanal" setting, so both sides agree on the slug.
+// Reads window.<key> from a classic settings file. The file is the user's own local config.
+function readSetting(file, key) {
+  return fs.existsSync(file) ? evalSetting(fs.readFileSync(file, 'utf8'), key, file) : undefined;
+}
+
+// Why a settings file could not be read. An error message can quote the file ("abc123 is not defined" for a secret
+// typed without quotes), so for the private file only the kind of error and its line are given.
+function readProblem(file, e) {
+  const m = new RegExp(file.replace(/\./g, '\\.') + ':(\\d+)').exec(String(e.stack));
+  const what = file === 'AYARLAR.local.js' ? e.name || 'error' : e.message;
+  return `${file} could not be read (${what}${m ? `, line ${m[1]}` : ''})`;
+}
+
+// Same normalization as the overlay's channel setting, so both sides agree on the slug.
 function normalizeSlug(value) {
   let s = String(value == null ? '' : value).trim();
   s = s.replace(/^(?:https?:\/\/)?(?:www\.)?kick\.com\//i, '').replace(/^@/, '');
@@ -35,11 +57,13 @@ function normalizeSlug(value) {
 
 // Never throws: a broken settings file is reported in `warnings` and treated as absent.
 function loadConfig(opts) {
-  const o = Object.assign({ root: ROOT, env: process.env }, opts || {});
-  const warnings = [];
+  const o = Object.assign({ root: '', env: process.env }, opts || {});
+  const root = o.root || dataDir(o.env);
+  const warnings = [], broken = [];
   const safe = (file, key) => {
-    try { return readSetting(path.join(o.root, file), key); } catch (e) {
-      warnings.push(`${file} could not be read (${e.message})`);
+    try { return readSetting(path.join(root, file), key); } catch (e) {
+      warnings.push(readProblem(file, e));
+      broken.push(file);
       return undefined;
     }
   };
@@ -51,6 +75,7 @@ function loadConfig(opts) {
     credentials: id && secret ? { id: String(id), secret: String(secret) } : null,
     // "channel" is the English name the overlays also accept; "kanal" wins when both are set.
     slug: normalizeSlug(o.env.KICK_CHANNEL || (pub.kanal !== undefined ? pub.kanal : pub.channel)),
+    publicOk: !broken.includes('AYARLAR.js'),
     warnings
   };
 }
@@ -63,13 +88,13 @@ function fetchTimeout(fetchImpl, url, options, ms) {
 // The events port key. Overlays read it from AYARLAR.relay.js; a sandboxed iframe can send
 // Origin "null" too, so this key is what keeps other local pages out of the events API.
 function loadRelayKey(opts) {
-  const o = Object.assign({ root: ROOT, env: process.env }, opts || {});
+  const o = Object.assign({ root: '', env: process.env }, opts || {});
   if (typeof o.env.RELAY_KEY === 'string' && o.env.RELAY_KEY) {
     // A short or odd key would silently weaken the only real gate on the events API.
     if (!RELAY_KEY_FORMAT.test(o.env.RELAY_KEY)) throw new Error('RELAY_KEY must be 32-128 characters of A-Z, a-z, 0-9, "_" or "-"');
     return o.env.RELAY_KEY;
   }
-  const file = path.join(o.root, RELAY_KEY_FILE);
+  const file = path.join(o.root || dataDir(o.env), RELAY_KEY_FILE);
   let key;
   try { key = readSetting(file, 'KICK_RELAY_KEY'); } catch (e) { key = undefined; }
   if (typeof key === 'string' && RELAY_KEY_FORMAT.test(key)) return key;
@@ -88,4 +113,4 @@ function parsePort(value, fallback, name) {
   return n;
 }
 
-module.exports = { ROOT, FETCH_TIMEOUT_MS, readSetting, normalizeSlug, loadConfig, fetchTimeout, loadRelayKey, parsePort };
+module.exports = { ROOT, FETCH_TIMEOUT_MS, isSea, dataDir, evalSetting, readSetting, normalizeSlug, loadConfig, fetchTimeout, loadRelayKey, parsePort };

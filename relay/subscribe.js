@@ -12,7 +12,7 @@
 //   kick-relay-win-x64.exe subscribe [--list]   the same from the single-file relay executable
 //
 // Kick sends the events to the webhook address configured in your Kick app settings. This
-// script does not set that address; see the README for where to find it.
+// script does not set that address; docs/relay.md says where to find it.
 
 const { loadConfig, fetchTimeout } = require('./config.js');
 const { createKickApi } = require('./kick-api.js');
@@ -39,7 +39,7 @@ const fail = (code, message) => Object.assign(new Error(message), { code });
 async function ensureSubscriptions(o) {
   const apiBase = o.apiBase || 'https://api.kick.com';
   if (!o.api.hasCredentials()) throw fail('no-credentials', 'Kick app credentials are missing (set KICK_CLIENT_ID and KICK_CLIENT_SECRET, or AYARLAR.local.js).');
-  if (!o.slug) throw fail('no-channel', 'Set kanal in AYARLAR.js (or KICK_CHANNEL).');
+  if (!o.slug) throw fail('no-channel', 'Set channel in AYARLAR.js (or KICK_CHANNEL).');
   const t = await o.api.token();
   if (!t.ok) throw fail(t.error === 'auth' ? 'auth' : 'upstream', t.error === 'auth' ? 'Kick rejected the app credentials.' : `could not get an access token (${t.error})`);
   const b = await o.api.broadcasterId(o.slug);
@@ -106,7 +106,7 @@ async function main(argv) {
   console.log(`Subscribed to: ${r.added.join(', ')}.`);
   if (r.existing.length) console.log(`Already subscribed before: ${r.existing.join(', ')}.`);
   console.log(r.ids.length ? `Subscription ids: ${r.ids.join(', ')}` : 'Kick accepted the request.');
-  console.log('Next: start the relay and make its webhook address public (see README).');
+  console.log('Next: start the relay and make its webhook address public (see docs/relay.md).');
 }
 
 /** Runs the command line and exits 1 with the reason on failure. @param {string[]} argv */
