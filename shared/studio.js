@@ -1276,6 +1276,19 @@
 
   function isPlainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 
+  // The relay check and the test alerts send the access key to the relay address, and an imported file may come from
+  // anyone. So a file may only name a relay on this computer or the one this page came from; any other address has to
+  // be typed by hand. Returns '' for the rest.
+  function importedRelay(v) {
+    var url;
+    try { url = new URL(String(v)); } catch (e) { return ''; }
+    var here = url.protocol === 'http:' && /^(?:127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname);
+    if (!here && url.origin !== window.location.origin) return '';
+    // The core has the last word: an address it refuses would silently become the default one.
+    var used = K.normalizeLocal({ relayAdresi: v }).relayAdresi;
+    return used === String(v).trim().replace(/\/+$/, '') ? used : '';
+  }
+
   // Whitelist first, then K.normalize: unknown keys, credentials and non-primitive values never get in.
   function importSettings(file) {
     var box = $('yedek-durum');
@@ -1290,20 +1303,22 @@
       if (!isPlainObject(src)) { say(box, 'err', t('backup.badFile')); return; }
       var allowed = K.schemaKeys().concat(['relayAdresi']);
       var picked = {};
-      var count = 0, ignored = 0;
+      var count = 0, ignored = 0, relayRefused = false;
       Object.keys(src).forEach(function (key) {
         var v = src[key];
         var primitive = typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
-        if (allowed.indexOf(key) >= 0 && primitive) { picked[key] = v; count++; } else { ignored++; }
+        if (key === 'relayAdresi') relayRefused = !importedRelay(v);
+        if (allowed.indexOf(key) >= 0 && primitive && !(key === 'relayAdresi' && relayRefused)) { picked[key] = v; count++; } else { ignored++; }
       });
-      if (!count) { say(box, 'err', t('backup.empty')); return; }
+      var relayNote = relayRefused ? t('backup.relayKept') : '';
+      if (!count) { say(box, 'err', t('backup.empty') + relayNote); return; }
       writeForm(K.normalize(Object.assign(readRaw(), picked)));
       if (Object.prototype.hasOwnProperty.call(picked, 'relayAdresi')) {
-        var r = K.normalizeLocal({ relayAdresi: picked.relayAdresi }).relayAdresi;
+        var r = importedRelay(picked.relayAdresi);
         relayEl.value = r === RELAY_DEFAULT ? '' : r;
       }
       update();
-      say(box, 'ok', t('backup.imported', { n: count }) + (ignored ? t('backup.ignored', { n: ignored }) : ''));
+      say(box, 'ok', t('backup.imported', { n: count }) + (ignored ? t('backup.ignored', { n: ignored }) : '') + relayNote);
     };
     reader.readAsText(file);
   }

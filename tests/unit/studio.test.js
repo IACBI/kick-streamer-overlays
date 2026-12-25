@@ -1,0 +1,232 @@
+'use strict';
+// The settings studio: studio.html and shared/studio.js run for real in a vm context, on a small stand-in for the DOM.
+// It knows only what the studio uses; layout, focus and painting stay with tests/e2e-chrome.js.
+
+const {
+  fs, path, vm, ROOT, SETTINGS_FILE, check, section, eq, ok, loadCore, fakeStorage, fakeClock, flush
+} = require('./harness.js');
+
+const VOID = new Set(['meta', 'link', 'input', 'br', 'img', 'hr']);
+
+class El {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.attrs = {};
+    this.children = [];
+    this.parent = null;
+    this.listeners = {};
+    this.style = { setProperty() {} };
+    this.clientWidth = 600;
+    const el = this;
+    this.classList = {
+      list: () => String(el.attrs.class || '').split(/\s+/).filter(Boolean),
+      contains(c) { return this.list().includes(c); },
+      add(c) { if (!this.contains(c)) el.attrs.class = this.list().concat(c).join(' '); },
+      remove(c) { el.attrs.class = this.list().filter((x) => x !== c).join(' '); },
+      toggle(c, on) { if (on === undefined ? !this.contains(c) : on) this.add(c); else this.remove(c); }
+    };
+  }
+  getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
+  setAttribute(n, v) { this.attrs[n] = String(v); }
+  removeAttribute(n) { delete this.attrs[n]; }
+  get hidden() { return 'hidden' in this.attrs; }
+  set hidden(v) { if (v) this.attrs.hidden = ''; else delete this.attrs.hidden; }
+  get className() { return this.attrs.class || ''; }
+  set className(v) { this.attrs.class = String(v); }
+  get type() {
+    const kind = { TEXTAREA: 'textarea', SELECT: 'select-one', INPUT: 'text' }[this.tagName];
+    return this.attrs.type || kind || '';
+  }
+  set type(v) { this.attrs.type = v; }
+  get value() { return this._value !== undefined ? this._value : this.attrs.value || ''; }
+  set value(v) { this._value = String(v); }
+  get checked() { return this._checked !== undefined ? this._checked : 'checked' in this.attrs; }
+  set checked(v) {
+    this._checked = !!v;
+    if (v && this.type === 'radio') this.root().all().forEach((e) => { if (e !== this && e.type === 'radio' && e.name === this.name) e._checked = false; });
+  }
+  get textContent() { return this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join(''); }
+  set textContent(v) { this.children = v === '' ? [] : [String(v)]; }
+  set innerHTML(v) { this.children = []; parseInto(this, v); }
+  root() { return this.parent ? this.parent.root() : this; }
+  all() { return this.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...c.all()])); }
+  appendChild(c) { this.children.push(c); if (typeof c !== 'string') c.parent = this; return c; }
+  append(...list) { list.forEach((c) => this.appendChild(c)); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
+  matches(compound) {
+    return compound.match(/^[a-z]+|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:last-child/g).every((part) => {
+      if (part[0] === '#') return this.id === part.slice(1);
+      if (part[0] === '.') return this.classList.contains(part.slice(1));
+      if (part === ':last-child') return this.parent.children.filter((c) => typeof c !== 'string').pop() === this;
+      const attr = /^\[([\w-]+)(?:="(.*)")?\]$/.exec(part);
+      if (attr) return attr[1] in this.attrs && (attr[2] === undefined || this.attrs[attr[1]] === attr[2]);
+      return this.tagName === part.toUpperCase();
+    });
+  }
+  querySelectorAll(selector) {
+    const parts = selector.trim().split(/\s+(?![^[]*\])/);
+    return this.all().filter((el) => {
+      if (!el.matches(parts[parts.length - 1])) return false;
+      let up = el.parent;
+      for (let i = parts.length - 2; i >= 0; i--) {
+        while (up && !up.matches(parts[i])) up = up.parent;
+        if (!up) return false;
+        up = up.parent;
+      }
+      return true;
+    });
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  addEventListener(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
+  fire(name, extra) {
+    const e = Object.assign({ target: this, preventDefault() {} }, extra);
+    for (let el = this; el; el = el.parent) (el.listeners[name] || []).forEach((fn) => fn(e));
+  }
+  click() { this.fire('click'); }
+  focus() {}
+  select() {}
+  scrollIntoView() {}
+}
+['id', 'name', 'href', 'download', 'rel', 'src'].forEach((n) => {
+  Object.defineProperty(El.prototype, n, { get() { return this.attrs[n] || ''; }, set(v) { this.attrs[n] = String(v); } });
+});
+
+function parseInto(root, html) {
+  let at = root;
+  const token = /<!--[\s\S]*?-->|<![^>]*>|<\/([a-z][\w-]*)\s*>|<([a-z][\w-]*)((?:\s+[\w:-]+(?:\s*=\s*"[^"]*")?)*)\s*(\/?)>|([^<]+)/gi;
+  for (const m of html.matchAll(token)) {
+    if (m[5]) { if (m[5].trim()) at.appendChild(m[5]); continue; }
+    if (m[1]) { while (at !== root && at.tagName !== m[1].toUpperCase()) at = at.parent; if (at !== root) at = at.parent; continue; }
+    if (!m[2]) continue;
+    const el = new El(m[2]);
+    for (const a of m[3].matchAll(/([\w:-]+)(?:\s*=\s*"([^"]*)")?/g)) el.attrs[a[1]] = a[2] || '';
+    at.appendChild(el);
+    if (!m[4] && !VOID.has(m[2].toLowerCase())) at = el;
+  }
+}
+
+// The studio with its page scripts in the page's own order. `settingsJs` is the AYARLAR.js next to it (the shipped
+// file by default); `served` opens it from a relay. The developer's own AYARLAR.relay.js is never read.
+async function openStudio(opts = {}) {
+  const html = fs.readFileSync(path.join(ROOT, 'studio.html'), 'utf8');
+  const doc = new El('#document');
+  parseInto(doc, html);
+  const root = doc.querySelector('html');
+  const form = doc.querySelector('#ayar-form');
+  form.elements = {
+    namedItem(name) {
+      const hits = form.all().filter((e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.tagName) && (e.name === name || e.id === name));
+      if (hits.length < 2) return hits[0] || null;
+      return {
+        get value() { const on = hits.find((e) => e.checked); return on ? on.value : ''; },
+        set value(v) { const el = hits.find((e) => e.value === v); if (el) el.checked = true; }
+      };
+    }
+  };
+  Object.assign(doc, {
+    documentElement: root, body: doc.querySelector('body'), hidden: false,
+    getElementById: (id) => doc.all().find((e) => e.id === id) || null,
+    createElement: (tag) => new El(tag)
+  });
+
+  const origin = opts.served || 'null';
+  const page = new URL((opts.served || 'file:///C:/pack') + '/studio.html');
+  const clock = fakeClock();
+  const calls = [];
+  const blobs = [];
+  class PageUrl extends URL {}
+  PageUrl.createObjectURL = (b) => { blobs.push(b); return 'blob:x'; };
+  PageUrl.revokeObjectURL = () => {};
+  const ctx = {
+    console, URLSearchParams, AbortController, URL: PageUrl, document: doc, innerWidth: 1280, innerHeight: 900,
+    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: () => 1, clearInterval() {},
+    crypto: globalThis.crypto, addEventListener() {}, history: { replaceState() {} },
+    navigator: { languages: ['en'], clipboard: { writeText: async () => {} } },
+    localStorage: opts.storage || fakeStorage(),
+    location: { protocol: page.protocol, hostname: page.hostname, origin, href: page.href, pathname: page.pathname, search: '', hash: '' },
+    Blob: function (parts) { this.text = parts.join(''); },
+    FileReader: function () { this.readAsText = (file) => { this.result = file.text; this.onload(); }; },
+    fetch: async (url, init) => {
+      const call = { url: String(url), method: (init && init.method) || 'GET', body: init && init.body };
+      calls.push(call);
+      const body = opts.route && await opts.route(call);
+      if (!body) throw new TypeError('offline');
+      return { ok: true, status: 200, json: async () => body };
+    }
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  const relayKey = opts.served ? 'window.KICK_RELAY_SELF = true;' : 'window.KICK_RELAY_KEY = "' + 'k'.repeat(32) + '";';
+  for (const script of doc.querySelectorAll('script')) {
+    const src = script.src;
+    let code;
+    if (src === 'AYARLAR.relay.js') code = relayKey;
+    else if (src === 'AYARLAR.js' && opts.settingsJs !== undefined) code = opts.settingsJs;
+    else code = fs.readFileSync(path.join(ROOT, src), 'utf8');
+    vm.runInContext(code, ctx, { filename: src });
+  }
+  await flush();
+
+  const $ = doc.getElementById;
+  const field = (name) => form.elements.namedItem(name);
+  return {
+    K: ctx.KickOverlay, $, field, calls, clock, doc,
+    link: (id) => doc.querySelector(`[data-url="${id}"]`).value,
+    // Types into a field the way a browser reports it: "input" while typing, "change" on leaving it.
+    type(name, value) {
+      const el = field(name);
+      if (el.type === 'checkbox') el.checked = value; else el.value = value;
+      ($(name) || form).fire('input');
+    },
+    leave(name) { ($(name) || form).fire('change'); },
+    set(name, value) { this.type(name, value); this.leave(name); },
+    importJson(data) {
+      const text = JSON.stringify(data);
+      $('iceAktarDosya').fire('change', { target: { files: [{ size: text.length, text }], value: '' } });
+      return $('yedek-durum').textContent;
+    },
+    download(buttonId) { $(buttonId).click(); return blobs[blobs.length - 1].text; }
+  };
+}
+
+async function testStudio() {
+  section('studio');
+
+  await check('studio: opens with the default links and no error', async () => {
+    const s = await openStudio();
+    eq(s.link('follower'), 'file:///C:/pack/follower-bar.html?language=en', 'follower link');
+    s.set('kanal', 'Test_Kanal');
+    s.set('stil', 'neon');
+    eq(s.link('follower'), 'file:///C:/pack/follower-bar.html?channel=test_kanal&theme=neon&language=en', 'after an edit');
+    eq(s.doc.querySelectorAll('[data-card]').length, 12, 'cards');
+  });
+
+  await check('studio import: only a relay address on this computer, or the page\'s own, is taken from a file', async () => {
+    const s = await openStudio();
+    for (const url of ['http://127.0.0.1:9000', 'http://localhost:9000/']) {
+      const said = s.importJson({ settings: { relayAdresi: url, stil: 'neon' } });
+      eq(s.$('relayAdresi').value, url.replace(/\/$/, ''), url);
+      ok(!/ignored/.test(said), said);
+    }
+    for (const url of ['https://evil.example', 'https://127.0.0.1.evil.example', 'https://localhost@evil.example', 'https://127.0.0.1:9000', 'http://evil.example', '//evil.example', 'x', 7]) {
+      const said = s.importJson({ settings: { relayAdresi: url, stil: 'retro' } });
+      eq(s.$('relayAdresi').value, 'http://localhost:9000', 'kept after ' + url);
+      ok(/1 settings imported.* 1 unknown/.test(said) && /relay address/.test(said), said);
+    }
+    s.$('relayKontrol').click();
+    await flush();
+    eq(s.calls.map((c) => new URL(c.url).origin).filter((o) => o !== 'https://api.github.com'), ['http://localhost:9000'], 'only this computer gets the key');
+
+    const own = await openStudio({ served: 'https://overlays.example.test' });
+    own.importJson({ relayAdresi: 'https://overlays.example.test', stil: 'neon' });
+    eq(own.$('relayAdresi').value, 'https://overlays.example.test', 'the page\'s own address');
+  });
+
+  await check('studio: a relay address on another host can still be typed by hand', async () => {
+    const s = await openStudio();
+    s.set('relayAdresi', 'https://relay.example.test/');
+    eq(s.$('relayAdresi').value, 'https://relay.example.test', 'typed address');
+  });
+}
+
+module.exports = { testStudio };

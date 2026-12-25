@@ -341,6 +341,7 @@
     "backup.exported": "Settings downloaded as kick-overlay-ayarlar.json.",
     "backup.imported": "{n} settings imported.",
     "backup.ignored": " {n} unknown or private fields were ignored.",
+    "backup.relayKept": " The relay address in the file was not used: a file may only set an http address on this computer. If you trust it, type it in yourself.",
     "backup.badFile": "Could not read the file: it is not a valid JSON object.",
     "backup.empty": "No recognised setting was found in the file.",
     "backup.tooBig": "The file is too large (100 KB at most).",

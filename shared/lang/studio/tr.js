@@ -343,6 +343,7 @@
       "backup.exported": "Ayarlar kick-overlay-ayarlar.json olarak indirildi.",
       "backup.imported": "{n} ayar içe aktarıldı.",
       "backup.ignored": " {n} bilinmeyen ya da gizli alan yok sayıldı.",
+      "backup.relayKept": " Dosyadaki relay adresi alınmadı: bir dosya yalnızca bu bilgisayardaki bir http adresini ayarlayabilir. Adrese güveniyorsan kendin yaz.",
       "backup.badFile": "Dosya okunamadı: geçerli bir JSON nesnesi değil.",
       "backup.empty": "Dosyada tanınan bir ayar bulunamadı.",
       "backup.tooBig": "Dosya çok büyük (en çok 100 KB).",

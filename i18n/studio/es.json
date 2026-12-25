@@ -341,6 +341,7 @@
     "backup.exported": "Ajustes descargados como kick-overlay-ayarlar.json.",
     "backup.imported": "{n} ajustes importados.",
     "backup.ignored": " Se ignoraron {n} campos desconocidos o privados.",
+    "backup.relayKept": " La dirección del relay del archivo no se ha usado: un archivo solo puede indicar una dirección http de este equipo. Si confías en ella, escríbela a mano.",
     "backup.badFile": "No se pudo leer el archivo: no es un objeto JSON válido.",
     "backup.empty": "No se encontró ningún ajuste reconocido en el archivo.",
     "backup.tooBig": "El archivo es demasiado grande (100 KB como máximo).",
