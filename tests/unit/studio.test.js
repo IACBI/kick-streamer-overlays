@@ -257,6 +257,34 @@ async function testStudio() {
     s.$('sifirlaEvet').click();
     eq(s.field('ozelCss').value, '', 'reset clears it');
   });
+
+  await check('studio on the relay: an edit made while a save is under way stays unsaved', async () => {
+    let answer;
+    const s = await openStudio({
+      served: 'http://127.0.0.1:8790',
+      route: (c) => {
+        if (c.url.endsWith('/settings') && c.method === 'GET') return { ok: true, settings: { kanal: 'someone' } };
+        if (c.method === 'POST') return new Promise((resolve) => { answer = () => resolve({ ok: true }); });
+        return null;
+      }
+    });
+    const dirty = () => !s.$('kaydetCubuk').hidden;
+    eq([s.field('kanal').value, dirty()], ['someone', false], 'loaded');
+    s.set('stil', 'neon');
+    ok(dirty(), 'an edit shows the save bar');
+    s.$('relayKaydet').click();
+    s.set('stil', 'retro');
+    answer();
+    await flush();
+    eq(JSON.parse(s.calls.filter((c) => c.method === 'POST')[0].body).settings.stil, 'neon', 'what was sent');
+    ok(dirty(), 'the later edit is still unsaved');
+    ok(/unsaved/i.test(s.$('kaydet-durum').textContent), s.$('kaydet-durum').textContent);
+    s.$('relayKaydet').click();
+    answer();
+    await flush();
+    ok(!dirty(), 'the second save clears it');
+    eq(s.$('kaydet-durum').textContent, s.$('toast').textContent, 'the saved message stays');
+  });
 }
 
 module.exports = { testStudio };

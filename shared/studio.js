@@ -878,11 +878,13 @@
     var box = $('kaydet-durum');
     if (btns[0].disabled) return;
     btns.forEach(function (b) { b.disabled = true; });
+    // Taken before the request: an edit made while it is under way is not in the file yet and stays unsaved.
+    var raw = readRaw();
     try {
-      await relayPost('/settings', { settings: readRaw() });
-      savedJson = JSON.stringify(currentSettings());
-      markDirty();
+      await relayPost('/settings', { settings: raw });
+      savedJson = JSON.stringify(K.normalize(raw));
       say(box, 'ok', t('save.ok'));
+      markDirty();
       toast(t('save.ok'));
       refreshChecklist();
     } catch (e) {
