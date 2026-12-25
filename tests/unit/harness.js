@@ -57,9 +57,7 @@ const LANG_FILES = LANGS.map((l) => path.join(ROOT, 'shared', 'lang', l + '.js')
 
 const PKG_VERSION = require('../../package.json').version;
 
-const counts = { PASS: 0, FAIL: 0, PENDING: 0 };
-
-class Pending extends Error {}
+const counts = { PASS: 0, FAIL: 0 };
 
 function report(status, name, note) {
   counts[status] += 1;
@@ -71,8 +69,7 @@ async function check(name, fn) {
     await fn();
     report('PASS', name);
   } catch (err) {
-    if (err instanceof Pending) report('PENDING', name, err.message);
-    else report('FAIL', name, String((err && err.message) || err).split('\n')[0]);
+    report('FAIL', name, String((err && err.message) || err).split('\n')[0]);
   }
 }
 
@@ -117,13 +114,16 @@ function loadCore(opts = {}) {
     setTimeout: opts.setTimeout || setTimeout,
     clearTimeout: opts.clearTimeout || clearTimeout,
     setInterval: opts.setInterval || setInterval,
-    clearInterval,
+    clearInterval: opts.clearInterval || clearInterval,
     fetch: opts.fetch || (async () => { throw new TypeError('no fetch in this check'); }),
     WebSocket: opts.WebSocket,
     EventSource: opts.EventSource,
     document: opts.document,
     crypto: opts.crypto,
     localStorage: opts.localStorage,
+    sessionStorage: opts.sessionStorage,
+    addEventListener: opts.addEventListener,
+    removeEventListener: opts.removeEventListener,
     location: opts.location || { search: opts.search || '' },
     performance: { now: () => env.now },
     requestAnimationFrame: (cb) => { env.frames.push(cb); return env.frames.length; },
@@ -240,12 +240,12 @@ function stripCss(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-// Overlay page helpers. Missing or not-yet-migrated pages are PENDING, not FAIL.
+// Overlay page helpers.
 function pageHtml(page) {
   const file = path.join(ROOT, page);
-  if (!fs.existsSync(file)) throw new Pending('page not created yet');
+  if (!fs.existsSync(file)) throw new Error('page is missing');
   const html = fs.readFileSync(file, 'utf8');
-  if (!html.includes('shared/kick-core.js')) throw new Pending('still has old markup');
+  if (!html.includes('shared/kick-core.js')) throw new Error('page does not load shared/kick-core.js');
   return html;
 }
 
@@ -367,7 +367,8 @@ function fakeStorage(initial = {}) {
   return {
     data,
     getItem: (k) => (k in data ? data[k] : null),
-    setItem: (k, v) => { data[k] = String(v); }
+    setItem: (k, v) => { data[k] = String(v); },
+    removeItem: (k) => { delete data[k]; }
   };
 }
 
@@ -406,4 +407,4 @@ const SUBS_OK = (subs) => jsonRes({ ok: true, subs, gifted: 3, canceled: 1, live
 
 const HEALTH = (features) => jsonRes({ ok: true, version: PKG_VERSION, clients: 0, features: Object.assign({ chat: false, channel: true, subscribers: false }, features) });
 
-module.exports = { fs, path, vm, startMockKick, CLIENT_ID, CLIENT_SECRET, ROOT, CORE_FILE, CSS_FILE, SETTINGS_FILE, FIXTURE_DIR, OVERLAY_PAGES, STUDIO_PAGE, TEST_LOCAL, DEFAULTS, RELAY, CORE_SOURCE, LANGS, LANG_FILES, PKG_VERSION, counts, Pending, report, check, section, deepEq, eq, eqFields, ok, loadCore, fakeNet, fixture, withSubs, liveBody, liveSubs, officialFake, isTokenCall, isRelayCall, dataCalls, tokenCalls, relayCalls, kickCalls, bearerOf, subscriberSetup, fakeDocument, stripCss, pageHtml, inlineScripts, LOCAL_SETTINGS_PAGES, checkHeadTemplate, PLURAL_CATS, slots, fakeEventSource, flush, fakeClock, setRandom, fakeEl, fakeStorage, throwingStorage, fakeHeadDocument, fakeVisibilityDocument, jsonRes, SUBS_OK, HEALTH };
+module.exports = { fs, path, vm, startMockKick, CLIENT_ID, CLIENT_SECRET, ROOT, CORE_FILE, CSS_FILE, SETTINGS_FILE, FIXTURE_DIR, OVERLAY_PAGES, STUDIO_PAGE, TEST_LOCAL, DEFAULTS, RELAY, CORE_SOURCE, LANGS, LANG_FILES, PKG_VERSION, counts, report, check, section, deepEq, eq, eqFields, ok, loadCore, fakeNet, fixture, withSubs, liveBody, liveSubs, officialFake, isTokenCall, isRelayCall, dataCalls, tokenCalls, relayCalls, kickCalls, bearerOf, subscriberSetup, fakeDocument, stripCss, pageHtml, inlineScripts, LOCAL_SETTINGS_PAGES, checkHeadTemplate, PLURAL_CATS, slots, fakeEventSource, flush, fakeClock, setRandom, fakeEl, fakeStorage, throwingStorage, fakeHeadDocument, fakeVisibilityDocument, jsonRes, SUBS_OK, HEALTH };
