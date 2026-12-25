@@ -24,7 +24,7 @@
   html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
   main { padding: 10px; display: grid; gap: 10px; }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
-  h2 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+  h2 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--muted); }
   .row { display: flex; flex-wrap: wrap; gap: 6px; }
   button {
     flex: 1 1 auto; min-width: 72px; min-height: 32px; padding: 6px 10px; border-radius: 6px; cursor: pointer;
@@ -44,7 +44,9 @@
     background: var(--bg); color: var(--text); font: inherit;
   }
   input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  #msg { min-height: 1.4em; color: var(--muted); }
+  /* Feedback stays in view in a short dock. It is outside <main>, whose grid would hold it in its own row. */
+  #msg { position: sticky; bottom: 0; margin: 0; padding: 6px 10px; background: var(--bg); color: var(--muted); }
+  #msg:empty { padding: 0; }
   #msg.err { color: var(--err); }
 </style>
 </head>
@@ -86,8 +88,8 @@
     <h2 id="h-stats"></h2>
     <div class="row"><button type="button" id="st-reset"></button></div>
   </section>
-  <p id="msg" role="status" aria-live="polite"></p>
 </main>
+<p id="msg" role="status" aria-live="polite"></p>
 
 <script>
 (function(){
@@ -120,10 +122,8 @@
 
   function say(text, isErr){ msg.textContent = text; msg.className = isErr ? 'err' : ''; }
 
-  function renderPause(){
-    pauseBtn.textContent = paused ? L('dock.resume') : L('dock.pause');
-    pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
-  }
+  // The label names what the next press does, so there is no aria-pressed: "Resume, pressed" would say both.
+  function renderPause(){ pauseBtn.textContent = paused ? L('dock.resume') : L('dock.pause'); }
 
   function setControls(on){
     document.querySelectorAll('button').forEach((b) => { b.disabled = !on; });
@@ -170,6 +170,7 @@
 
   async function send(path, btn){
     if (!reachable) return;
+    const focused = document.activeElement === btn;   // a disabled button loses the keyboard focus
     btn.disabled = true;
     try {
       const r = await call(path, 'POST');
@@ -181,6 +182,7 @@
       say(L('dock.unreachable'), true);
     } finally {
       btn.disabled = false;
+      if (focused && (!document.activeElement || document.activeElement === document.body)) btn.focus();
       health();
     }
   }
@@ -202,8 +204,9 @@
   $('tk-lines').value = S.duyuruMetinleri;
 
   $('cd-start').addEventListener('click', (e) => {
-    const min = Number($('cd-min').value);
-    if (!Number.isInteger(min) || min < 0 || min > 720) { say(L('dock.badMinutes'), true); return; }
+    const raw = String($('cd-min').value).trim(), min = Number(raw);
+    // An empty field would read as 0, which ends the countdown on stream.
+    if (raw === '' || !Number.isInteger(min) || min < 0 || min > 720) { say(L('dock.badMinutes'), true); return; }
     send('/overlay?' + new URLSearchParams({ target: 'countdown', minutes: String(min), title: $('cd-title').value.trim() }), e.currentTarget);
   });
   $('tk-send').addEventListener('click', (e) => {

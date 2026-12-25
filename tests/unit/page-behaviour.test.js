@@ -283,6 +283,57 @@ async function testPageAlerts() {
   });
 }
 
+async function testDock() {
+  section('Pages: dock');
+
+  async function dock(net) {
+    const sent = [];
+    const fetch = fakeNet((c) => {
+      const path = c.url.slice(RELAY.length).replace(/[?&]key=k$/, '');
+      if (path === '/health') return HEALTH({});
+      sent.push(path);
+      return net ? net(path) : { status: 200, body: { ok: true, clients: 1 } };
+    }).fetch;
+    const p = openPage('dock.html', { settings: S(), fetch });
+    await p.clock.advance(50);
+    return { p, sent };
+  }
+
+  await check('dock: an empty minutes field is refused, 0 is sent', async () => {
+    const { p, sent } = await dock();
+    for (const bad of ['', '  ', '1.5', '721']) {
+      p.$('cd-min').value = bad;
+      p.$('cd-start').click();
+      await p.clock.advance(50);
+      eq([sent.length, p.$('msg').textContent, p.$('msg').className], [0, 'Minutes must be a whole number from 0 to 720.', 'err'], JSON.stringify(bad));
+    }
+    p.$('cd-min').value = '0';
+    p.$('cd-start').click();
+    await p.clock.advance(50);
+    eq(sent, ['/overlay?target=countdown&minutes=0&title='], 'sent');
+  });
+
+  await check('dock: a button keeps the keyboard focus after its request, unless the user moved on', async () => {
+    let answer;
+    const { p } = await dock(() => new Promise((resolve) => { answer = () => resolve({ status: 200, body: { ok: true, clients: 1 } }); }));
+    const skip = p.$('skip');
+    skip.focus();
+    skip.click();
+    ok(skip.disabled && p.document.activeElement !== skip, 'disabled while the request runs');
+    await p.clock.advance(10);
+    answer();
+    await p.clock.advance(50);
+    ok(p.document.activeElement === skip, 'focus is back');
+    skip.click();
+    await p.clock.advance(10);
+    p.$('cd-title').focus();
+    answer();
+    await p.clock.advance(50);
+    ok(p.document.activeElement === p.$('cd-title'), 'focus stays where the user put it');
+    eq(p.$('pause').attrs['aria-pressed'], undefined, 'the changing label is the only state');
+  });
+}
+
 async function testPagePreviews() {
   section('Pages: previews');
   const preview = (page, settings) => openPage(page, { search: '?preview=1', settings: S(settings) });
@@ -311,4 +362,4 @@ async function testPagePreviews() {
   });
 }
 
-module.exports = { testPageBars, testPageRelayFrames, testPageSleep, testPageAlerts, testPagePreviews };
+module.exports = { testPageBars, testPageRelayFrames, testPageSleep, testPageAlerts, testDock, testPagePreviews };

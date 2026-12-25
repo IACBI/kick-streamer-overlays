@@ -34,9 +34,14 @@ class El {
   appendChild(c) { c.parent = this; this.children.push(c); return c; }
   append(...list) { list.forEach((c) => this.appendChild(c)); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); this.parent = null; }
+  get root() { return this.parent ? this.parent.root : this; }
+  focus() { if (!this.disabled) this.root.focused = this; }
+  // As in a browser, an element that is disabled loses the focus and does not get it back by itself.
+  get disabled() { return !!this.off; }
+  set disabled(v) { this.off = !!v; if (v && this.root.focused === this) this.root.focused = null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   addEventListener(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
-  click() { (this.listeners.click || []).forEach((fn) => fn({ currentTarget: this, target: this })); }
+  click() { if (!this.disabled) (this.listeners.click || []).forEach((fn) => fn({ currentTarget: this, target: this })); }
   getBoundingClientRect() { return { width: 0, top: 0, left: 0, bottom: 0, right: 0 }; }
   descendants() { return this.children.flatMap((c) => (c instanceof El ? [c, ...c.descendants()] : [])); }
   // tag, .class, [attribute] and :not(.class), alone, combined or in a comma list.
@@ -91,6 +96,7 @@ function openPage(name, opts = {}) {
     createElementNS: (ns, tag) => new El(tag),
     createTextNode: (text) => ({ textContent: String(text), remove() {} }),
     createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: 0 }) }),
+    get activeElement() { return root.focused || body; },
     querySelector: (s) => root.querySelector(s),
     querySelectorAll: (s) => root.querySelectorAll(s),
     addEventListener(n, fn) { (docListeners[n] = docListeners[n] || []).push(fn); },
