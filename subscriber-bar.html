@@ -79,8 +79,8 @@
     K.note(note, S, noteFor(r));
   }
 
-  // Preview (?onizleme=1): sample values, no source and no timer.
-  if (PREVIEW) { show({ total: K.sample.subs, delta: K.sample.delta, live: true, status: 'ok' }); K.debug({ mode: 'preview' }); return; }
+  // Preview (?onizleme=1): the typed count or sample values, no source and no timer.
+  if (PREVIEW) { show({ total: S.aboneSayisi || K.sample.subs, delta: K.sample.delta, live: true, status: 'ok' }); K.debug({ mode: 'preview' }); return; }
 
   if (!S.kanal) {
     hint.textContent = T.hint;

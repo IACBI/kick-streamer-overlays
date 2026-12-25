@@ -88,9 +88,7 @@
 
   // geriSayimSaat (local HH:MM) wins over geriSayimDk; a time that has passed today means tomorrow.
   // Otherwise the countdown starts when the page loads, so refreshing the OBS source restarts it.
-  // Preview shows a clock part-way through so the design is visible at once.
   function target(now){
-    if (PREVIEW) return now + 272000;
     if (S.geriSayimSaat) {
       const hm = S.geriSayimSaat.split(':');
       const d = new Date(now);
@@ -102,7 +100,13 @@
   }
   const start = Date.now();
   let deadline = target(start);
-  let baseMs = PREVIEW ? 300000 : deadline - start;
+  let baseMs = deadline - start;
+  // The preview opens with about 90 % left, so the bar shows both of its parts. A clock time keeps its real time left.
+  if (PREVIEW) {
+    const LEFT = 272 / 300;
+    if (S.geriSayimSaat) baseMs /= LEFT;
+    else deadline = start + Math.round(baseMs * LEFT);
+  }
   let dockTitle = '';     // title of a countdown started from the dock
 
   // Saving a setting reloads a page the relay serves. That must not start a running minutes countdown again, so it

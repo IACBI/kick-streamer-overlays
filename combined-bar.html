@@ -100,10 +100,10 @@
     setNote('subs', subsNote(r));
   }
 
-  // Preview (?onizleme=1): sample values for both rows, no source and no timer.
+  // Preview (?onizleme=1): the typed count or sample values for both rows, no source and no timer.
   if (PREVIEW) {
     followRow.set(K.sample.followers);
-    showSubs({ total: K.sample.subs, delta: K.sample.delta, live: true, status: 'ok' });
+    showSubs({ total: S.aboneSayisi || K.sample.subs, delta: K.sample.delta, live: true, status: 'ok' });
     K.debug({ mode: 'preview' });
     return;
   }

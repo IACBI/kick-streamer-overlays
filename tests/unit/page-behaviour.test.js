@@ -130,6 +130,18 @@ async function testPageRelayFrames() {
     close(p);
   });
 
+  await check('ticker: a frame with the lines already shown does not restart the rotation', async () => {
+    const p = openPage('ticker.html', { settings: S({ duyuruMetinleri: 'one | two | three', duyuruSn: 10 }) });
+    await p.clock.advance(12000);
+    eq(p.$('line').textContent, 'two', 'rotated');
+    p.relay('overlay', { target: 'ticker', lines: [] });
+    eq(p.$('line').textContent, 'two', 'an empty list means the own setting, already on screen');
+    p.relay('overlay', { target: 'ticker', lines: ['live'] });
+    eq(p.$('line').textContent, 'live', 'dock lines');
+    p.relay('overlay', { target: 'ticker', lines: [] });
+    eq(p.$('line').textContent, 'one', 'back to the own setting');
+  });
+
   await check('sub-train: relay times are read with the relay clock, and an empty stats frame ends the train', async () => {
     const p = openPage('sub-train.html', { settings: S({ trenSn: 120 }) });
     const now = p.clock.t - 130000;
@@ -141,4 +153,32 @@ async function testPageRelayFrames() {
   });
 }
 
-module.exports = { testPageBars, testPageRelayFrames };
+async function testPagePreviews() {
+  section('Pages: previews');
+  const preview = (page, settings) => openPage(page, { search: '?preview=1', settings: S(settings) });
+
+  await check('ticker preview shows the typed announcements, and samples only when there are none', () => {
+    eq(preview('ticker.html', { duyuruMetinleri: 'My own line' }).$('line').textContent, 'My own line', 'typed');
+    ok(/Follow the channel/.test(preview('ticker.html').$('line').textContent), 'sample');
+  });
+
+  await check('countdown preview follows the minutes or the clock time and opens part-way through', () => {
+    const fill = (p) => Number(p.$('fill').style['--fill']).toFixed(2);
+    const a = preview('countdown.html');
+    eq([a.$('time').textContent, fill(a)], ['04:32', '0.91'], 'default 5 minutes');
+    const b = preview('countdown.html', { geriSayimDk: 60 });
+    eq([b.$('time').textContent, fill(b)], ['54:24', '0.91'], '60 minutes');
+    const t = new Date(1.7e12 + 90 * 60000);
+    const c = preview('countdown.html', { geriSayimSaat: t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') });
+    ok(/^1:(29|30):\d\d$/.test(c.$('time').textContent), 'time left to the clock: ' + c.$('time').textContent);
+    eq(fill(c), '0.91', 'clock fill');
+  });
+
+  await check('subscriber and combined previews use the typed subscriber count', () => {
+    eq(preview('subscriber-bar.html', { aboneSayisi: 77 }).$('val').textContent, '77', 'subscriber');
+    eq(preview('subscriber-bar.html').$('val').textContent, '42', 'sample');
+    eq(preview('combined-bar.html', { aboneSayisi: 77 }).$('subRow').querySelector('[data-val]').textContent, '77', 'combined');
+  });
+}
+
+module.exports = { testPageBars, testPageRelayFrames, testPagePreviews };
