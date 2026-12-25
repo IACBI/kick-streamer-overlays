@@ -379,6 +379,29 @@ async function testSubscriberRelayAndBaseline() {
     eq(src.mode, 'relay', 'src.mode');
   });
 
+  await check('a relay that starts after OBS: the baseline is taken from its first figure, not from the manual count', async () => {
+    const clock = fakeClock();
+    let up = false, n = 0;
+    const net = officialFake({
+      relay: (c) => {
+        if (!up) throw new TypeError('refused');
+        if (c.url.endsWith('/health')) return GOOD()();
+        n += 1;
+        return n === 1 ? { status: 502, body: {} } : SUBS_OK(n === 2 ? 150 : 153);
+      }
+    });
+    const storage = fakeStorage();
+    const { K } = loadCore(Object.assign({ fetch: net.fetch, localStorage: storage, ayarlar: { kanal: 'example-channel' }, yerel: {} }, clock.opts()));
+    const src = K.createSubscriberSource(K.readSettings());
+    eqFields(await src.poll(), { mode: 'manual', total: 0, live: false }, 'relay down ');
+    up = true;
+    await clock.advance(5 * 60 * 1000 + 1);
+    eqFields(await src.poll(), { mode: 'relay', status: 'error', total: 0, live: false }, 'first answer fails ');
+    eqFields(await src.poll(), { status: 'ok', total: 150, delta: 0, live: true }, 'first figure ');
+    eq(JSON.parse(storage.data['ko:subBase:example-channel']).base, 150, 'stored baseline');
+    eqFields(await src.poll(), { total: 153, delta: 3 }, 'next figure ');
+  });
+
   await check('no kanal: no-channel in relay-less token mode and no request at all', async () => {
     const net = officialFake({ relay: () => GOOD()() });
     const { src } = subscriberSetup(net, { ayarlar: {} });

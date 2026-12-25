@@ -94,14 +94,16 @@
   }
 
   function showSubs(r) {
-    subRow.set(r.total === null ? 0 : r.total, r.delta);
+    // The manual count (aboneSayisi) and 0 stand in until Kick's own figure arrives.
+    if (r.live) subRow.set(r.total, r.delta);
+    else subRow.placeholder(r.total === null ? 0 : r.total);
     setNote('subs', subsNote(r));
   }
 
   // Preview (?onizleme=1): sample values for both rows, no source and no timer.
   if (PREVIEW) {
     followRow.set(K.sample.followers);
-    showSubs({ total: K.sample.subs, delta: K.sample.delta, status: 'manual' });
+    showSubs({ total: K.sample.subs, delta: K.sample.delta, live: true, status: 'ok' });
     K.debug({ mode: 'preview' });
     return;
   }
@@ -122,7 +124,7 @@
       setNote('followers', '');
     } else {
       // Fallback count only with a note saying so; later failures keep the last good value.
-      if (lastFollowers === null) followRow.set(S.takipciYedek);
+      if (lastFollowers === null) followRow.placeholder(S.takipciYedek);
       setNote('followers', lastFollowers === null ? T.unreachable : res.status === 429 ? T.rate : T.error);
     }
     K.debug({
@@ -144,7 +146,7 @@
 
   // Without a channel nothing is requested: the fallback follower count and a manual sub count show once.
   if (!S.kanal) {
-    followRow.set(S.takipciYedek);
+    followRow.placeholder(S.takipciYedek);
     pollSubs();
     return;
   }

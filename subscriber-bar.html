@@ -73,12 +73,14 @@
   }
 
   function show(r) {
-    bar.set(r.total === null ? 0 : r.total, r.delta);
+    // The manual count (aboneSayisi) and 0 stand in until Kick's own figure arrives.
+    if (r.live) bar.set(r.total, r.delta);
+    else bar.placeholder(r.total === null ? 0 : r.total);
     K.note(note, S, noteFor(r));
   }
 
   // Preview (?onizleme=1): sample values, no source and no timer.
-  if (PREVIEW) { show({ total: K.sample.subs, delta: K.sample.delta, status: 'manual' }); K.debug({ mode: 'preview' }); return; }
+  if (PREVIEW) { show({ total: K.sample.subs, delta: K.sample.delta, live: true, status: 'ok' }); K.debug({ mode: 'preview' }); return; }
 
   if (!S.kanal) {
     hint.textContent = T.hint;

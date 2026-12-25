@@ -619,16 +619,17 @@
       total = Number(total) || 0;
       // Auto-step (hedefArtis): a reached goal moves up by the step. Reaching it live is still celebrated once.
       var stepped = stepGoal(baseGoal, s.hedefArtis, total);
-      if (stepped !== goal) {
+      var moved = stepped !== goal;
+      if (moved) {
         var celebrate = last !== null && stepped > goal && !!s.hedefKutlama && !!els.bar;
         goal = stepped;
-        lastPct = 0;
         if (els.goal) setText(els.goal, fmt(goal));
         if (celebrate) once(els.bar, 'ko-goal-pulse', 1100, slots.pulse);
       }
       var p = pct(total, goal);
       var increased = last !== null && total > last;
-      var crossed = !!els.bar && !!s.hedefKutlama && last !== null &&
+      // A goal that moved in this call has its own pulse, and its percentages do not compare with the old ones.
+      var crossed = !!els.bar && !!s.hedefKutlama && increased && !moved &&
         [25, 50, 75].some(function (m) { return lastPct < m && p >= m; });
       var wantGoal = !!els.bar && !!s.hedefKutlama && goal > 0 && total >= goal;
       // The first value is a page load, not an event, so it gets the goal state without the pulse.
@@ -664,7 +665,8 @@
       if (increased && els.fill && !instant) once(els.fill, 'ko-shine', 1500, slots.shine);
       if (els.pct) {
         els.pct.hidden = !s.yuzdeGoster;
-        if (s.yuzdeGoster) setText(els.pct, Math.round(p) + '%');
+        // 100% only when the goal is reached: 995 of 1000 rounds to 99, not 100.
+        if (s.yuzdeGoster) setText(els.pct, (total < goal ? Math.min(99, Math.round(p)) : Math.round(p)) + '%');
       }
       if (els.delta) {
         var d = Number(delta) || 0, showDelta = !!s.oturumFarkiGoster && d !== 0;
@@ -677,12 +679,18 @@
       last = total;
       lastPct = p;
     }
+    // A stand-in shown until the first real value (0, or the fallback count from the settings). It leaves `last`
+    // empty, so that first value counts as a page load and not as a live gain.
+    function placeholder(total) {
+      set(total);
+      last = null;
+    }
     function destroy() {
       if (cancel) cancel();
       [slots.milestone, slots.pulse, slots.shine].forEach(function (sl) { if (sl.t) clearTimeout(sl.t); sl.t = null; });
       cancel = null;
     }
-    return { set: set, destroy: destroy };
+    return { set: set, placeholder: placeholder, destroy: destroy };
   }
 
   // Runs fn on a timer without overlapping runs. fn resolves { ok, retryAfterMs? }.
@@ -1000,7 +1008,7 @@
   // The session delta counts from a baseline kept in localStorage for 12 hours, so an OBS
   // scene switch or page reload does not reset "+N".
   function createSubscriberSource(s) {
-    var base = null, total = null, mode = hasCredentials(s) ? 'token' : 'manual';
+    var base = null, baseManual = false, live = false, total = null, mode = hasCredentials(s) ? 'token' : 'manual';
     var api = { mode: mode };
     var key = 'ko:subBase:' + s.kanal;
 
@@ -1024,12 +1032,19 @@
     function state(status, t, extra) {
       if (t !== null && t !== undefined) {
         total = t;
-        if (base === null) base = mode === 'manual' ? t : startBase(t);
+        // The manual count is only a stand-in, so the first figure from Kick starts the baseline again: OBS often
+        // starts before the relay, and the whole total would show as gained in this stream.
+        if (status === 'manual') { base = t; baseManual = true; live = false; }
+        else if (status === 'ok') {
+          if (base === null || baseManual) { base = startBase(t); baseManual = false; }
+          live = true;
+        }
       }
       var out = {
         mode: mode,
         status: status,
         total: total,
+        live: live,
         delta: total !== null && base !== null ? total - base : 0
       };
       return extra ? Object.assign(out, extra) : out;

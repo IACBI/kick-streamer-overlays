@@ -47,7 +47,7 @@
   // The session delta counts from a baseline kept in localStorage for 12 hours, so an OBS
   // scene switch or page reload does not reset "+N".
   function createSubscriberSource(s) {
-    var base = null, total = null, mode = hasCredentials(s) ? 'token' : 'manual';
+    var base = null, baseManual = false, live = false, total = null, mode = hasCredentials(s) ? 'token' : 'manual';
     var api = { mode: mode };
     var key = 'ko:subBase:' + s.kanal;
 
@@ -71,12 +71,19 @@
     function state(status, t, extra) {
       if (t !== null && t !== undefined) {
         total = t;
-        if (base === null) base = mode === 'manual' ? t : startBase(t);
+        // The manual count is only a stand-in, so the first figure from Kick starts the baseline again: OBS often
+        // starts before the relay, and the whole total would show as gained in this stream.
+        if (status === 'manual') { base = t; baseManual = true; live = false; }
+        else if (status === 'ok') {
+          if (base === null || baseManual) { base = startBase(t); baseManual = false; }
+          live = true;
+        }
       }
       var out = {
         mode: mode,
         status: status,
         total: total,
+        live: live,
         delta: total !== null && base !== null ? total - base : 0
       };
       return extra ? Object.assign(out, extra) : out;

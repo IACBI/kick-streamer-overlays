@@ -494,6 +494,49 @@ async function testCreateGoalBar() {
     eq(els.val.textContent, '600', 'value');
   });
 
+  await check('placeholder(): shows the number, but the first real value after it is a page load, not a gain', () => {
+    const { gb, els } = make();
+    gb.placeholder(0);
+    eq(els.val.textContent, '0', 'stand-in shown');
+    gb.placeholder(40);
+    eq(els.val.textContent, '40', 'a later stand-in');
+    gb.set(1200, 0);
+    eq(els.val.textContent, '1,200', 'real value');
+    ok(els.bar.classes.has('is-goal'), 'goal state');
+    ['ko-goal-pulse', 'ko-milestone', 'ko-bump'].forEach((c) => ok(!els.bar.classes.has(c), 'no ' + c));
+    const b = make();
+    b.gb.placeholder(0);
+    b.gb.set(0, 0);
+    b.gb.set(300, 0);
+    ok(b.els.bar.classes.has('ko-milestone'), 'a gain over a confirmed 0 is still celebrated');
+  });
+
+  await check('set(): with hedefArtis a lost follower below a moved goal plays nothing', () => {
+    const { gb, els } = make({ hedefArtis: 1000 });
+    gb.set(1000, 0);
+    gb.set(999, 0);
+    ['ko-milestone', 'ko-goal-pulse', 'ko-bump'].forEach((c) => ok(!els.bar.classes.has(c), 'no ' + c));
+    eq(els.pct.textContent, '99%', 'just below the goal is not 100%');
+  });
+
+  await check('set(): with hedefArtis a goal that moves up pulses once, without a milestone on top', () => {
+    const { gb, els } = make({ hedefArtis: 1000 });
+    gb.set(990, 0);
+    gb.set(2600, 0);
+    ok(els.bar.classes.has('ko-goal-pulse'), 'pulse');
+    ok(!els.bar.classes.has('ko-milestone'), 'no milestone');
+  });
+
+  await check('set(): the percent chip says 100% only at the goal', () => {
+    const { gb, els } = make();
+    gb.set(995, 0);
+    eq(els.pct.textContent, '99%', '995 of 1000');
+    gb.set(1000, 0);
+    eq(els.pct.textContent, '100%', 'at the goal');
+    gb.set(1500, 0);
+    eq(els.pct.textContent, '100%', 'above the goal');
+  });
+
   await check('set(): animasyon=normal tweens the value over frames; off jumps', () => {
     const { gb, els, env } = make({ animasyon: 'normal' });
     gb.set(100, 0);
