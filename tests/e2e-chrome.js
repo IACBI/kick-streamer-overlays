@@ -41,7 +41,8 @@ const CHROME = process.env.CHROME_PATH || [
 // Errors caused by the sandbox, not by the pack: the optional local file and offline fonts.
 // Optional badge art in badges/ is requested first and falls back to a drawn symbol when missing.
 // K.relayInfo probes the default relay's /health once per page; with no relay running that is a refused connection.
-const BENIGN = [/AYARLAR\.local\.js/, /AYARLAR\.relay\.js/, /fonts\.(googleapis|gstatic)\.com/, /api\.github\.com\/repos\/IACBI\/kick-streamer-overlays\/releases\/latest/, /127\.0\.0\.1:8790\/health\b/, /badges\/[\w.-]+\.(svg|png|webp|gif|jpe?g)/, /alerts\/(follow|sub|gift|kicks|reward)\.(mp3|ogg|wav|webm|png|gif|webp)/];
+// A browser asks for /favicon.ico by itself when an overlay is opened over http; overlays have no icon.
+const BENIGN = [/\/favicon\.ico\b/, /AYARLAR\.local\.js/, /AYARLAR\.relay\.js/, /fonts\.(googleapis|gstatic)\.com/, /api\.github\.com\/repos\/IACBI\/kick-streamer-overlays\/releases\/latest/, /127\.0\.0\.1:8790\/health\b/, /badges\/[\w.-]+\.(svg|png|webp|gif|jpe?g)/, /alerts\/(follow|sub|gift|kicks|reward)\.(mp3|ogg|wav|webm|png|gif|webp)/];
 
 const results = [];
 function check(name, ok, detail) {
@@ -846,7 +847,7 @@ async function manyOverlaysChecks(relay, copy, eventsPort, accessKey) {
       const other = await pages[pages.length - 1].eval(`fetch('http://127.0.0.1:${port}/settings/rev?key=${key}', { signal: AbortSignal.timeout(15000) }).then((r) => r.status, (e) => e.name)`);
       check(`${label}: the relay still answers their other requests`, other === 200, String(other));
       const logs = pages.flatMap((p) => unexpected(p.logs));
-      check(`${label}: no unexpected errors`, logs.length === 0, short(logs).split(key).join('***'));
+      check(`${label}: no unexpected errors`, logs.length === 0, Array.from(new Set(logs.map((l) => `${l.url.split('?')[0]} ${l.text}`))).join(' | ').slice(0, 600));
     } finally {
       for (const p of pages) await p.close();
     }
