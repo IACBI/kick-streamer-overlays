@@ -10,7 +10,7 @@ const MAX_FILES = 500;
 const MAX_BYTES = 64 * 1024;
 // Keys whose text identifies a person or repeats what they wrote. Structure and every other value are kept.
 const NAME_KEYS = new Set(['username', 'channel_slug', 'slug']);
-const TEXT_KEYS = new Set(['content', 'message', 'title', 'stream_title', 'bio']);
+const TEXT_KEYS = new Set(['content', 'message', 'title', 'stream_title', 'bio', 'user_input', 'reason', 'description']);
 const ID_KEYS = new Set(['user_id', 'broadcaster_user_id', 'id', 'message_id', 'redemption_id']);
 const PICTURE_KEYS = new Set(['profile_picture', 'avatar', 'banner_picture']);
 
