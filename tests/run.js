@@ -14,7 +14,7 @@ const { testCoreApi, testNormalize, testReadSettings, testHelpers } = require('.
 const { testParsers, testKickRest, testOfficial, testSubscriberSource, testMockServer } = require('./unit/kick.test.js');
 const { testSettingsV23, testHelpersV23, testCreateGoalBar, testPoller } = require('./unit/core-v23.test.js');
 const { testChatFeed, testRelayInfoAndChannel, testSubscriberRelayAndBaseline, testConnectRelayReconnect } = require('./unit/relay-client.test.js');
-const { testPageBars, testPageRelayFrames, testPagePreviews } = require('./unit/page-behaviour.test.js');
+const { testPageBars, testPageRelayFrames, testPageAlerts, testPagePreviews } = require('./unit/page-behaviour.test.js');
 const { testThemesAndPages, testSyntax, testVersionSync, testSettingsDoc } = require('./unit/pages.test.js');
 
 (async function main() {
@@ -38,6 +38,7 @@ const { testThemesAndPages, testSyntax, testVersionSync, testSettingsDoc } = req
   await testConnectRelayReconnect();
   await testPageBars();
   await testPageRelayFrames();
+  await testPageAlerts();
   await testPagePreviews();
   await testThemesAndPages();
   await testSyntax();

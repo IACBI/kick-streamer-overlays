@@ -153,6 +153,84 @@ async function testPageRelayFrames() {
   });
 }
 
+async function testPageAlerts() {
+  section('Pages: alerts and chat');
+
+  await check('alerts: a pause ends with the resume a restarted relay greets with; a resume while running changes nothing', async () => {
+    const p = openPage('alerts.html', { settings: S({ animasyon: 'normal' }) });
+    const cards = () => p.$('stage').children.length;
+    p.relay('control', { action: 'pause' });
+    p.relay('follow', { id: '1', username: 'A' });
+    await p.clock.advance(20000);
+    eq(cards(), 0, 'paused');
+    p.relay('control', { action: 'resume' });
+    eq(cards(), 1, 'shown after the resume');
+    p.relay('follow', { id: '2', username: 'B' });
+    await p.clock.advance(6400);   // 6 s, then 350 ms to leave and a gap of 250 ms
+    eq(cards(), 0, 'gap between two cards');
+    p.relay('control', { action: 'resume' });
+    eq(cards(), 0, 'the gap is not cut short');
+    await p.clock.advance(300);
+    eq(cards(), 1, 'next card');
+  });
+
+  // events: what the voice reports, as [ms after speak(), 'start' | 'end' | 'error'].
+  function speaking(events) {
+    const clock = fakeClock();
+    const log = [];
+    const p = openPage('alerts.html', { clock, settings: S({ uyariTts: true, uyariSn: 6 }), globals: {
+      SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+      speechSynthesis: {
+        getVoices: () => [], cancel: () => log.push('cancel'),
+        speak: (u) => events.forEach(([ms, name]) => clock.setTimeout(() => u['on' + name] && u['on' + name](), ms))
+      }
+    } });
+    p.relay('kicks', { id: 'k', username: 'Luna', amount: 5, message: 'x'.repeat(100) });   // estimate: 9.45 s
+    return { p, log, cards: () => p.$('stage').children.length, at: async (ms) => clock.advance(ms - (clock.t - 1.7e12)) };
+  }
+
+  await check('alerts: a card being read stays until a slow voice ends, and leaves early when a fast one is done', async () => {
+    const slow = speaking([[50, 'start'], [15000, 'end']]);
+    await slow.at(14900);
+    eq(slow.cards(), 1, 'past the estimate, still reading');
+    await slow.at(15100);
+    eq(slow.cards(), 0, 'gone when the voice ends');
+    const fast = speaking([[50, 'start'], [2000, 'end']]);
+    await fast.at(5900);
+    eq(fast.cards(), 1, 'never shorter than the alert time');
+    await fast.at(6100);
+    eq(fast.cards(), 0, 'no wait for the estimate');
+    const failed = speaking([[10, 'error']]);
+    await failed.at(6100);
+    eq(failed.cards(), 0, 'an error counts as done');
+  });
+
+  await check('alerts: without voice events the estimate holds; a voice that never ends is stopped after 30 s', async () => {
+    const silent = speaking([]);
+    await silent.at(9300);
+    eq(silent.cards(), 1, 'estimate');
+    await silent.at(9600);
+    eq(silent.cards(), 0, 'left after the estimate');
+    const endless = speaking([[50, 'start']]);
+    await endless.at(29900);
+    eq([endless.cards(), endless.log.length], [1, 1], 'still up; only the cancel before speaking');
+    await endless.at(30100);
+    eq([endless.cards(), endless.log.length], [0, 2], 'ceiling reached, voice stopped');
+  });
+
+  await check('chat: a ban or a deletion also reaches the messages still waiting for the font', async () => {
+    const p = openPage('chat.html', { settings: S(), fonts: { load: () => new Promise(() => {}) } });
+    const say = (id, senderId, username) => p.relay('chat', { id, senderId, username, message: 'text ' + id });
+    say('m1', '9', 'troll'); say('m2', '8', 'ann'); say('m3', '7', 'bob'); say('m4', '', 'Eve');
+    p.relay('ban', { userId: '9', username: 'troll' });
+    p.relay('delete', { id: 'm2' });
+    p.relay('ban', { username: 'eve' });
+    eq(p.$('feed').children.length, 0, 'held');
+    await p.clock.advance(1600);
+    eq(p.$('feed').children.map((c) => c.textContent), ['bob text m3'], 'shown once the wait is over');
+  });
+}
+
 async function testPagePreviews() {
   section('Pages: previews');
   const preview = (page, settings) => openPage(page, { search: '?preview=1', settings: S(settings) });
@@ -181,4 +259,4 @@ async function testPagePreviews() {
   });
 }
 
-module.exports = { testPageBars, testPageRelayFrames, testPagePreviews };
+module.exports = { testPageBars, testPageRelayFrames, testPageAlerts, testPagePreviews };
