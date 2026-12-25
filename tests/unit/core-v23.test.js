@@ -747,6 +747,64 @@ async function testPoller() {
     eq(n, 2, 'run on visible');
     p.stop();
   });
+
+  await check('showing a page again during a Retry-After waits for its end', async () => {
+    let n = 0;
+    const doc = fakeVisibilityDocument(false);
+    const { clock, p } = setup(async () => { n += 1; return { ok: false, retryAfterMs: 60000 }; }, {}, { document: doc });
+    p.start();
+    await clock.advance(0);
+    for (let i = 0; i < 10; i += 1) { doc.setHidden(true); await clock.advance(1000); doc.setHidden(false); await clock.advance(1000); }
+    eq(n, 1, 'no request inside the pause');
+    doc.setHidden(true);
+    await clock.advance(30000);
+    doc.setHidden(false);
+    await clock.advance(9999);
+    eq(n, 1, 'one millisecond early');
+    await clock.advance(1);
+    eq(n, 2, 'the rest of the pause was waited out');
+    p.stop();
+  });
+
+  await check('showing a page again right after a success waits a short gap, not the whole interval', async () => {
+    let n = 0;
+    const doc = fakeVisibilityDocument(false);
+    const { clock, p } = setup(async () => { n += 1; return { ok: true }; }, { intervalMs: 30000 }, { document: doc });
+    p.start();
+    await clock.advance(0);
+    for (let i = 0; i < 4; i += 1) { doc.setHidden(true); await clock.advance(1000); doc.setHidden(false); await clock.advance(1000); }
+    eq(n, 1, 'quick scene switches add no requests');
+    await clock.advance(2000);
+    eq(n, 2, 'run 10 s after the last one');
+    doc.setHidden(true);
+    await clock.advance(12000);
+    doc.setHidden(false);
+    await clock.advance(0);
+    eq(n, 3, 'later than the gap: at once');
+    p.stop();
+  });
+
+  await check('the network coming back cuts our own back-off short, but not a pause Kick asked for', async () => {
+    for (const [answer, wait] of [[{ ok: false }, 500], [{ ok: false, retryAfterMs: 60000 }, 60000]]) {
+      let n = 0, online = null;
+      const clock = fakeClock();
+      const { K, ctx } = loadCore(Object.assign(clock.opts(), {
+        addEventListener: (name, fn) => { if (name === 'online') online = fn; },
+        removeEventListener: (name, fn) => { if (fn === online) online = null; }
+      }));
+      setRandom(ctx, 0.5);
+      const p = K.poller(async () => { n += 1; return answer; }, { intervalMs: 1000, jitter: 0 });
+      p.start();
+      await clock.advance(0);
+      online();
+      await clock.advance(wait - 1);
+      eq(n, 1, 'not before ' + wait);
+      await clock.advance(1);
+      eq(n, 2, 'at ' + wait);
+      p.stop();
+      eq(online, null, 'listener removed on stop');
+    }
+  });
 }
 
 module.exports = { testSettingsV23, testHelpersV23, testCreateGoalBar, testPoller };

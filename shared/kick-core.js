@@ -694,13 +694,16 @@
   }
 
   // Runs fn on a timer without overlapping runs. fn resolves { ok, retryAfterMs? }.
-  // Failures back off exponentially; hidden pages pause and resume with an immediate run.
+  // Failures back off exponentially. Hidden pages pause; showing one runs it at once, unless the last run was a moment
+  // ago or Kick asked for a pause: a scene switch must not turn into extra requests.
+  var RESUME_GAP_MS = 10000;
   function poller(fn, o) {
     o = o || {};
     var interval = Number(o.intervalMs) > 0 ? Number(o.intervalMs) : 30000;
     var jitter = o.jitter === undefined ? 0.1 : Math.max(0, Number(o.jitter) || 0);
     var maxBackoff = Number(o.maxBackoffMs) > 0 ? Number(o.maxBackoffMs) : 300000;
     var timer = null, active = false, inflight = null, failures = 0, nextAt = 0, listening = false;
+    var showFrom = 0, onlineFrom = 0;   // earliest runs after the page is shown and after the network is back
 
     function hidden() { var d = global.document; return !!(d && d.hidden); }
     function spread(ms) { return jitter ? ms * (1 + (Math.random() * 2 - 1) * jitter) : ms; }
@@ -726,29 +729,42 @@
         try { r = await Promise.resolve().then(fn); } catch (e) { r = null; }
         inflight = null;
         if (!active) return;
-        var delay;
+        var delay, ra = 0, end = Date.now();
         if (r && r.ok) {
           failures = 0;
           delay = spread(interval);
+          showFrom = onlineFrom = end + Math.min(RESUME_GAP_MS, interval / 2);
         } else {
           failures += 1;
           delay = Math.min(maxBackoff, spread(interval * Math.pow(2, failures)));
-          var ra = r ? Number(r.retryAfterMs) : 0;
+          ra = (r && Number(r.retryAfterMs)) || 0;
           if (ra > delay) delay = ra;
+          showFrom = end + delay;
+          // Our own back-off was a guess about a dead network; a pause Kick asked for still holds.
+          onlineFrom = end + Math.max(ra, Math.min(RESUME_GAP_MS, interval / 2));
         }
         arm(delay);
       })();
       return inflight;
     }
-    function onVisible() { if (active && !hidden()) run(); }
+    function resume(from) {
+      if (!active || inflight || hidden()) return;
+      var wait = from - Date.now();
+      if (wait > 0) arm(wait);
+      else run();
+    }
+    function onVisible() { resume(showFrom); }
+    function onOnline() { showFrom = Math.min(showFrom, onlineFrom); resume(showFrom); }
 
     return {
       start: function () {
         if (active) return;
         active = true;
         failures = 0;
+        showFrom = onlineFrom = 0;
         var d = global.document;
         if (d && typeof d.addEventListener === 'function') { d.addEventListener('visibilitychange', onVisible); listening = true; }
+        if (typeof global.addEventListener === 'function') global.addEventListener('online', onOnline);
         run();
       },
       stop: function () {
@@ -756,6 +772,7 @@
         clear();
         var d = global.document;
         if (listening && d && typeof d.removeEventListener === 'function') d.removeEventListener('visibilitychange', onVisible);
+        if (typeof global.removeEventListener === 'function') global.removeEventListener('online', onOnline);
         listening = false;
       },
       now: function () { return run(); },
