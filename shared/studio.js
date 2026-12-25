@@ -300,6 +300,9 @@
       c.querySelector('.st-card-desc').textContent = t('ov.' + id + '.d');
       c.querySelector('[data-url]').setAttribute('aria-label', t('card.linkAria', { name: t('ov.' + id) }));
       c.querySelector('[data-show]').textContent = t('card.preview');
+      // Twelve cards, twelve equal buttons: the name says whose. The visible text comes first, as voice control needs.
+      c.querySelector('[data-copy]').setAttribute('aria-label', t('card.copy') + ': ' + t('ov.' + id));
+      c.querySelector('[data-show]').setAttribute('aria-label', t('card.preview') + ': ' + t('ov.' + id));
       c.querySelector('.st-card-warn').textContent = t('card.needChannel');
     });
     document.querySelectorAll('[data-bg]').forEach(function (b) { if (b.tagName === 'BUTTON') b.textContent = t('bg.' + b.getAttribute('data-bg')); });
@@ -356,6 +359,21 @@
       opt.setAttribute('data-label-name', 'yaziTipi');
       opt.setAttribute('data-label-value', v);
       select.appendChild(opt);
+    });
+  }
+
+  // Screen readers read a field's hint and warning with the field itself. In a fieldset they are about the whole group.
+  function linkHints() {
+    form.querySelectorAll('.st-field').forEach(function (field, i) {
+      var ids = Array.prototype.filter.call(field.children, function (el) {
+        return el.classList.contains('st-hint') || el.classList.contains('st-warnline');
+      }).map(function (el, n) {
+        if (!el.id) el.id = 'aciklama-' + i + '-' + n;
+        return el.id;
+      }).join(' ');
+      if (!ids) return;
+      var targets = field.tagName === 'FIELDSET' ? [field] : field.querySelectorAll('[name], #renkMetin');
+      targets.forEach(function (el) { el.setAttribute('aria-describedby', ids); });
     });
   }
 
@@ -1590,6 +1608,7 @@
   buildPresets();
   buildTabs();
   buildCards();
+  linkHints();
   if (REMOTE) {
     var keyMissing = !window.KICK_RELAY_KEY;
     $('anahtarKutu').hidden = !keyMissing;

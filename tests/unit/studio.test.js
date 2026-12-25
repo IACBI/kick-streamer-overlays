@@ -455,6 +455,24 @@ async function testStudio() {
       ok(s.doc.activeElement === s.$('kanal'), 'focus the user moved is left alone');
     }
   });
+
+  await check('studio: card buttons name their overlay, and hints and warnings are linked to their fields', async () => {
+    const s = await openStudio();
+    for (const attr of ['data-copy', 'data-show']) {
+      const names = s.doc.querySelectorAll('[' + attr + ']').map((b) => [b.textContent.trim(), b.getAttribute('aria-label')]);
+      eq(new Set(names.map((n) => n[1])).size, 12, attr + ' names differ');
+      names.forEach(([text, name]) => ok(text && name.startsWith(text), name));
+    }
+    const described = (el) => (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean).map((id) => s.$(id));
+    ok(described(s.$('ozelCss')).includes(s.$('css-uyari')), 'custom CSS warning');
+    ok(described(s.$('renkMetin')).includes(s.$('renk-uyari')), 'accent warning');
+    ok(described(s.$('kanal')).some((p) => p && p.getAttribute('data-i18n') === 'h.kanal'), 'channel hint');
+    ok(described(s.field('uyariSes')).some((p) => p.getAttribute('data-i18n') === 'h.uyariSes'), 'checkbox hint');
+    eq(described(s.$('lookInput')), [], 'the quick look hint is not about the link field');
+    const ids = s.doc.all().map((e) => e.id).filter(Boolean);
+    eq(ids.length, new Set(ids).size, 'ids are unique');
+    s.doc.querySelectorAll('[aria-describedby]').forEach((el) => ok(described(el).every(Boolean), 'broken reference on ' + (el.id || el.name)));
+  });
 }
 
 module.exports = { testStudio };
