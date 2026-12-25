@@ -147,6 +147,29 @@ async function testRelayInfoAndChannel() {
     eq(net.calls.length, 2, 'success is memoized');
   });
 
+  await check('relayInfo: a good answer expires after a minute, so a feature that appears later is noticed', async () => {
+    const clock = fakeClock();
+    let answer = () => HEALTH({ subscribers: false });
+    const net = fakeNet(() => answer());
+    const { K } = loadCore(Object.assign({ fetch: net.fetch }, clock.opts()));
+    await K.relayInfo(S());
+    answer = () => HEALTH({ subscribers: true });
+    await clock.advance(59 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, false, 'still the first answer');
+    await clock.advance(2 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, true, 'new answer');
+    eq(net.calls.length, 2, 'requests');
+    // A failed probe keeps the last good answer and waits for the next expiry before it asks again.
+    answer = () => { throw new TypeError('slow'); };
+    await clock.advance(61 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, true, 'kept after a failed probe');
+    eq((await K.relayInfo(S())).features.subscribers, true, 'kept');
+    eq(net.calls.length, 3, 'one probe per expiry');
+    answer = () => HEALTH({ subscribers: false });
+    await clock.advance(61 * 1000);
+    eq((await K.relayInfo(S())).features.subscribers, false, 'asked again at the next expiry');
+  });
+
   await check('relayInfo: a non-200 or a body that is not JSON gives null', async () => {
     const K1 = loadCore({ fetch: fakeNet(() => ({ status: 500, body: {} })).fetch }).K;
     eq(await K1.relayInfo(S()), null, '500');

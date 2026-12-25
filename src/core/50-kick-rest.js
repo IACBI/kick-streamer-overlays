@@ -1,6 +1,7 @@
   // ---- Kick REST (public, no token) ----------------------------------------
 
   var RELAY_RETRY_MS = 5 * 60 * 1000;
+  var RELAY_FRESH_MS = 60 * 1000;
   var LOOPBACK_NAME = /^(?:127\.0\.0\.1|localhost|\[::1\])$/i;
   var relayMemo = {};
 
@@ -35,23 +36,22 @@
     return relayBlockReason() === 'hosted' ? t(s, 'note.hosted') : t(s, 'note.localFile');
   }
 
-  // Asks the local relay what it can do. Memoized per page; a failed probe is retried at most every 5 minutes.
+  // Asks the local relay what it can do. Memoized per page: a good answer for a minute, so credentials saved later are
+  // noticed, and a failed probe for 5 minutes. Once there was a good answer, a failed probe keeps it: one slow
+  // answer must not switch a subscriber bar to the manual count.
   function relayInfo(s) {
     var base = s && s.relayAdresi;
     if (!base || relayBlocked()) return Promise.resolve(null);
-    var m = relayMemo[base];
-    if (m) {
-      if (m.promise) return m.promise;
-      if (Date.now() - m.failedAt < RELAY_RETRY_MS) return Promise.resolve(null);
-    }
-    m = relayMemo[base] = { promise: null, failedAt: 0 };
-    var p = getJson(relayUrl(base + '/health'), { timeoutMs: 1500 }).then(function (r) {
-      var info = r.ok && r.data.ok !== false ? r.data : null;
-      if (!info) { m.promise = null; m.failedAt = Date.now(); }
-      return info;
+    var m = relayMemo[base] || (relayMemo[base] = { promise: null, info: null, until: 0 });
+    if (m.promise) return m.promise;
+    if (Date.now() < m.until) return Promise.resolve(m.info);
+    m.promise = getJson(relayUrl(base + '/health'), { timeoutMs: 1500 }).then(function (r) {
+      if (r.ok && r.data.ok !== false) m.info = r.data;
+      m.promise = null;
+      m.until = Date.now() + (m.info ? RELAY_FRESH_MS : RELAY_RETRY_MS);
+      return m.info;
     });
-    m.promise = p;
-    return p;
+    return m.promise;
   }
 
   function limited(status) { return status === 403 || status === 429; }
