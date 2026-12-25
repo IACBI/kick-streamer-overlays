@@ -40,6 +40,7 @@ const DUP_MS = 2 * 60 * 1000;            // the live feed and a webhook may repo
 const DUP_CHAT_MS = 5000;
 const DUP_BAN_MS = 10000;
 const DUP_MAX = 4000;
+const STREAM_CHECK_MS = 2 * 60 * 1000;   // how often Kick's channel data is asked whether a new stream started
 const SLUG = /^[a-z0-9_-]{1,40}$/;
 const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
 const LOOPBACK_NAME = /^(?:127\.0\.0\.1|localhost|\[::1\])$/i;
@@ -144,6 +145,7 @@ function createRelay(opts) {
     configRoot: ROOT,          // where AYARLAR.js and AYARLAR.local.js are read and saved
     recordDir: null,           // record mode: redacted copies of verified webhooks go here
     kickLive: false,           // Kick's realtime chat feed (relay/kick-live.js); main() turns it on
+    streamCheckMs: STREAM_CHECK_MS,
     WebSocketImpl: undefined,
     onConfigChange: () => {},  // after the studio saved settings or credentials
     normalizeEvent,
@@ -190,8 +192,16 @@ function createRelay(opts) {
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   };
 
-  let fileConfig = null;
-  const config = () => fileConfig || (fileConfig = loadConfig({ root: o.configRoot }));
+  let fileConfig = null, configRev = 0, lastWarnings = '';
+  function config() {
+    if (fileConfig) return fileConfig;
+    configRev = site.settingsRev();
+    fileConfig = loadConfig({ root: o.configRoot });
+    const text = fileConfig.warnings.join('\n');
+    if (text !== lastWarnings) fileConfig.warnings.forEach((w) => o.logger.warn(`  WARNING: ${w}. Fix the file, or save again in the studio.`));
+    lastWarnings = text;
+    return fileConfig;
+  }
   const site = createSite({ siteRoot: o.siteRoot, configRoot: o.configRoot, accessKey: () => accessKey, publicMode: publicOrigin !== null });
   const credentials = () => (o.credentials === undefined ? config().credentials : (o.credentials || null));
   const slugOption = () => (o.channelSlug === undefined ? config().slug : String(o.channelSlug || ''));
@@ -210,6 +220,7 @@ function createRelay(opts) {
   // ---- broadcaster id: events are only accepted for a known channel ----
   let resolving = null, lastResolve = -Infinity, lastWarn = -Infinity;
   const chatReady = () => !!broadcasterId || !!o.allowAnyBroadcaster;
+  let stopped = false;
 
   function resolveBroadcaster() {
     if (broadcasterId) return Promise.resolve(true);
@@ -218,11 +229,32 @@ function createRelay(opts) {
     if (!api.hasCredentials() || !slug) return Promise.resolve(false);
     lastResolve = o.now();
     resolving = api.broadcasterId(slug).then((r) => {
+      if (slug !== slugOption()) return false;     // the channel changed meanwhile: this id belongs to the old one
       if (r.ok) { broadcasterId = r.id; o.logger.log(`  Broadcaster id for "${slug}" resolved; chat events are accepted.`); return true; }
-      o.logger.warn(`  Could not resolve the broadcaster id for "${slug}" (${r.error}).`);
+      o.logger.warn(`  Could not resolve the broadcaster id for "${slug}" (${r.error}); trying again when an event arrives.`);
       return false;
-    }, () => false).finally(() => { resolving = null; });
+    }, () => false).finally(() => { resolving = null; })
+      .then((ok) => (ok || stopped || slug === slugOption() ? ok : resolveBroadcaster()));
     return resolving;
+  }
+
+  // A new channel needs its own broadcaster id (unless the id was given explicitly) and its own chat room.
+  function channelChanged(before) {
+    if (slugOption() === before) return;
+    if (!o.broadcasterUserId) { broadcasterId = ''; resolveBroadcaster(); }
+    followLive();
+  }
+
+  // Drops the cached settings when AYARLAR.js was changed by hand, and returns the file's revision.
+  function checkSettingsFile() {
+    const rev = site.settingsRev();
+    if (!fileConfig || rev === configRev) return rev;
+    const old = fileConfig, before = slugOption();
+    fileConfig = null;
+    // A typo in a hand edit must not stop a running chat: the old channel stays until the file can be read again.
+    if (!config().publicOk) config().slug = old.slug;
+    channelChanged(before);
+    return rev;
   }
 
   function warnDropped() {
@@ -230,7 +262,7 @@ function createRelay(opts) {
     if (t - lastWarn < RESOLVE_GAP_MS) return;
     lastWarn = t;
     o.logger.warn('WARNING: chat events are being dropped because the broadcaster id is unknown. '
-      + 'Set RELAY_BROADCASTER_ID, or provide KICK_CLIENT_ID / KICK_CLIENT_SECRET and kanal so it can be looked up, '
+      + 'Set RELAY_BROADCASTER_ID, or provide KICK_CLIENT_ID / KICK_CLIENT_SECRET and channel so it can be looked up, '
       + 'or set RELAY_ALLOW_ANY_BROADCASTER=1 to accept events for any channel.');
   }
 
@@ -312,7 +344,7 @@ function createRelay(opts) {
     if (duplicate(ev, src)) return;
     broadcast(ev);
     // A new stream starts the numbers over; Kick sends is_live true once, when the stream starts.
-    if (ev.kind === 'live' && ev.live === true) { stats.reset(); statsChanged(); }
+    if (ev.kind === 'live' && ev.live === true) { if (stats.streamStarted(kick.parseTime(ev.startedAt), { event: true })) statsChanged(); }
     else if (stats.record(ev)) statsChanged();
   }
 
@@ -329,24 +361,43 @@ function createRelay(opts) {
   // Looks the channel's chat room up on kick.com and follows it. The same answer gives the broadcaster id, so webhook
   // events are accepted too, even before Kick app credentials exist.
   async function followLive() {
-    if (!live) return;
+    if (!live || stopped) return;
     clearTimeout(liveTimer);
     const slug = slugOption();
+    // The old room is left at once: while the lookup fails, another channel's chat must not stay on stream.
+    if (slug !== liveSlug) live.follow('');
     liveSlug = slug;
-    if (!slug || !SLUG.test(slug)) { live.follow(''); return; }
-    const r = /** @type {{ ok: boolean, text?: string }} */ (await kick.fetchChannel(slug).catch(() => ({ ok: false })));
-    if (slug !== liveSlug) return;
+    if (!SLUG.test(slug)) { live.follow(''); return; }
+    const r = /** @type {{ ok: boolean, text?: string }} */ (await channelData(slug).catch(() => ({ ok: false })));
+    if (stopped || slug !== liveSlug) return;
     let j;
     try { j = r.ok && r.text ? JSON.parse(r.text) : null; } catch (e) { j = null; }
     const room = j && j.chatroom && j.chatroom.id;
     if (!room) {
-      o.logger.warn(`  Kick live feed: could not look up the chat room of "${slug}"; trying again in a minute.`);
+      o.logger.warn(`  Kick live feed: could not reach Kick for channel "${slug}" yet; trying again in a minute. If this goes on, check the channel name.`);
+      clearTimeout(liveTimer);
       liveTimer = setTimeout(followLive, LIVE_RETRY_MS);
       if (liveTimer.unref) liveTimer.unref();
       return;
     }
     if (!broadcasterId && !o.broadcasterUserId && j.user_id) broadcasterId = String(j.user_id);
+    noteStream(slug, r.text);
     live.follow(room, j.id);
+  }
+
+  // Without a Kick app no webhook says that a stream started. Kick's public channel data does, so every answer for
+  // the saved channel is looked at, and with the live feed on it is asked for now and then even when no page does.
+  let streamTimer = null;
+  function noteStream(slug, text) {
+    if (slug !== slugOption()) return;
+    if (!stats.streamStarted(kick.streamStart(JSON.parse(text)))) return;
+    o.logger.log('  A new stream started: the stream stats start over.');
+    statsChanged();
+  }
+  function checkStream() {
+    checkSettingsFile();
+    const slug = slugOption();
+    if (SLUG.test(slug)) channelData(slug).catch(() => {});
   }
 
   const liveOn = () => !!live && live.status().state === 'live';
@@ -408,32 +459,42 @@ function createRelay(opts) {
   const channelInflight = new Map();
   let channelBlockedUntil = 0;
 
-  async function handleChannel(res, slug) {
+  /**
+   * The channel data from the cache, from a request already running, or from Kick unless it asked the relay to wait.
+   * @param {string} slug
+   * @returns {Promise<import('./kick.js').ChannelResult>}
+   */
+  async function channelData(slug) {
     const now = o.now();
     const hit = channelCache.get(slug);
     if (hit && now - hit.at < CHANNEL_TTL_MS) {
       channelCache.delete(slug); channelCache.set(slug, hit);
-      return send(res, 200, hit.text, { 'X-Kick-Source': hit.source });
+      return { ok: true, text: hit.text, source: hit.source };
     }
-    if (now < channelBlockedUntil) {
-      return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': String(Math.ceil((channelBlockedUntil - now) / 1000)) });
-    }
+    if (now < channelBlockedUntil) return { ok: false, rate: true, retryAfterSec: Math.ceil((channelBlockedUntil - now) / 1000) };
     let p = channelInflight.get(slug);
     if (!p) {
-      p = kick.fetchChannel(slug).finally(() => channelInflight.delete(slug));
+      p = fetchChannel(slug).finally(() => channelInflight.delete(slug));
       channelInflight.set(slug, p);
     }
-    const r = await p;
-    if (r.ok) {
+    return p;
+  }
+
+  async function fetchChannel(slug) {
+    const r = await kick.fetchChannel(slug);
+    if (r.ok === true) {
       channelCache.delete(slug);
       channelCache.set(slug, { at: o.now(), text: r.text, source: r.source });
       while (channelCache.size > CACHE_MAX) channelCache.delete(channelCache.keys().next().value);
-      return send(res, 200, r.text, { 'X-Kick-Source': r.source });
-    }
-    if (r.rate) {
-      channelBlockedUntil = o.now() + Math.min(r.retryAfterSec, MAX_BLOCK_SEC) * 1000;
-      return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': String(r.retryAfterSec) });
-    }
+      noteStream(slug, r.text);
+    } else if (r.rate) channelBlockedUntil = o.now() + Math.min(r.retryAfterSec, MAX_BLOCK_SEC) * 1000;
+    return r;
+  }
+
+  async function handleChannel(res, slug) {
+    const r = await channelData(slug);
+    if (r.ok === true) return send(res, 200, r.text, { 'X-Kick-Source': r.source });
+    if (r.rate) return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': String(r.retryAfterSec) });
     return send(res, 502, { ok: false, error: 'upstream' });
   }
 
@@ -553,9 +614,7 @@ function createRelay(opts) {
       const r = site.writePublic(body && body.settings);
       if (!r.ok) return send(res, r.error === 'write failed' || r.error === 'pack missing' ? 500 : 400, r);
       fileConfig = null;
-      // A new channel needs its own broadcaster id, unless the id was given explicitly.
-      if (slugOption() !== before && !o.broadcasterUserId) { broadcasterId = ''; resolveBroadcaster(); }
-      if (slugOption() !== before) followLive();
+      channelChanged(before);
       o.logger.log('  Settings saved from the studio.');
       o.onConfigChange('settings');
       return send(res, 200, r);
@@ -581,8 +640,9 @@ function createRelay(opts) {
     if (now - lastSubscribeAt < SUBSCRIBE_GAP_MS) return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': '5' });
     lastSubscribeAt = now;
     try {
-      const r = await kick.subscribe(slugOption());
-      if (!broadcasterId && !o.allowAnyBroadcaster) { broadcasterId = r.broadcasterId; }
+      const slug = slugOption();
+      const r = await kick.subscribe(slug);
+      if (!broadcasterId && !o.allowAnyBroadcaster && slug === slugOption()) { broadcasterId = r.broadcasterId; }
       o.logger.log(r.added.length ? `  Subscribed to ${r.added.length} Kick event(s) from the studio.` : '  Kick event subscriptions checked from the studio: all present.');
       return send(res, 200, { ok: true, added: r.added, existing: r.existing });
     } catch (e) {
@@ -625,11 +685,12 @@ function createRelay(opts) {
     const methods = p === '/settings' ? ['GET', 'POST'] : POST_ROUTES.has(p) ? ['POST'] : ['GET'];
     if (!methods.includes(req.method)) return send(res, 405, { error: 'method not allowed' }, { Allow: methods.join(', ') + ', OPTIONS' });
     if (!keyOk(url.searchParams.get('key'))) return send(res, 401, { ok: false, error: 'bad key' });
-    if (p === '/settings/rev') return send(res, 200, { ok: true, rev: site.settingsRev() });
+    if (p === '/settings/rev') return send(res, 200, { ok: true, rev: checkSettingsFile() });
     if (p === '/settings' && req.method === 'GET') {
+      const rev = checkSettingsFile();
       let settings = {};
       try { settings = site.readPublic(); } catch (e) { o.logger.warn('AYARLAR.js could not be read:', e.message); }
-      return send(res, 200, { ok: true, settings, rev: site.settingsRev(), credentials: api.hasCredentials() });
+      return send(res, 200, { ok: true, settings, rev, credentials: api.hasCredentials() });
     }
     if (p === '/settings' || p === '/credentials') return handleSave(req, res, p);
     if (p === '/subscribe') return handleSubscribe(req, res);
@@ -704,22 +765,33 @@ function createRelay(opts) {
     chatReady,
     hasPack: site.hasPack,
     hasCredentials: () => api.hasCredentials(),
+    /**
+     * Listens, then looks the channel up at Kick without waiting for it: with Kick out of reach that takes half a
+     * minute, and the studio and the overlays work without it. `ready` settles when the first lookups are done.
+     */
     async start() {
       // In server mode Kick posts to the events port; the separate webhook listener stays on loopback.
       const webhookPort = await listen(webhook, o.webhookPort, publicOrigin !== null ? '127.0.0.1' : o.host);
       const eventsPort = await listen(events, o.eventsPort);
       heartbeat = setInterval(() => { for (const res of Array.from(clients)) writeClient(res, ': ping\n\n'); }, HEARTBEAT_MS);
       heartbeat.unref();
-      if (!chatReady()) await resolveBroadcaster();
-      if (live) await followLive();
-      return { webhookPort, eventsPort, chat: chatReady(), live: !!live };
+      if (live) {
+        streamTimer = setInterval(checkStream, o.streamCheckMs);
+        streamTimer.unref();
+      }
+      const ready = Promise.all([chatReady() || resolveBroadcaster(), followLive()])
+        .catch((e) => o.logger.error('channel lookup error:', e && e.message))
+        .then(() => ({ chat: chatReady() }));
+      return { webhookPort, eventsPort, chat: chatReady(), live: !!live, ready };
     },
     stop() {
+      stopped = true;
       clearInterval(heartbeat);
+      clearInterval(streamTimer);
       clearTimeout(liveTimer);
       if (live) live.stop();
       if (statsTimer) { clearTimeout(statsTimer); statsTimer = null; }
-      stats.flush();
+      stats.stop();
       for (const res of Array.from(clients)) { try { res.end(); } catch (e) { /* gone */ } }
       clients.clear();
       webhook.close();
