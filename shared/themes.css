@@ -7,6 +7,8 @@
 :root {
   --accent: #53fc18;
   --accent-rgb: 83 252 24;
+  /* The edge and glow of a reached goal. Themes with a palette of their own replace it. */
+  --glow-rgb: var(--accent-rgb);
   /* Chip colours are set by kick-core applyLook (the accent, and near-black or white text, whichever contrasts more). */
   --chip-bg: var(--accent);
   --chip-text: #0b0b0d;
@@ -56,7 +58,8 @@ body.shape-square  { --r-bar: 0;     --r-card: 0;     --r-msg: 0; }
 body.font-inter   { --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 body.font-poppins { --font: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 body.font-nunito  { --font: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-body.font-mono    { --font: 'Roboto Mono', ui-monospace, Consolas, monospace; }
+/* Segoe UI: the monospace fallback draws Arabic thin and stretched. */
+body.font-mono    { --font: 'Roboto Mono', ui-monospace, Consolas, 'Segoe UI', monospace; }
 /* Poppins has no tabular digits, so every number that counts or ticks uses Inter. */
 body.font-poppins .ko-cur,
 body.font-poppins .ko-goal,
@@ -143,12 +146,13 @@ body.theme-minimal {
 
 /* Light look: dark text on pale fills; the accent only tints the fill. */
 body.theme-pastel {
+  /* A soft line at the fill's tip, or a white or yellow fill has no visible end. */
   --surface: rgba(255, 255, 255, 0.82);
   --surface-border: rgba(255, 255, 255, 0.9);
   --surface-boost: rgb(255 255 255 / 40%);
   --shadow: 0 4px 14px rgba(60, 40, 90, 0.18);
   --fill-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 36%, #fff), color-mix(in srgb, var(--accent) 60%, #fff));
-  --fill-glow: none;
+  --fill-glow: inset -2px 0 0 rgb(31 41 55 / 40%);
   --bar-scrim: none;
   --text: #1f2937;
   --muted: #3f4856;
@@ -187,6 +191,7 @@ body.theme-terminal .ko-msg { border-width: 1px; }
 
 /* Aurora: navy glass and a teal-to-violet fill, with a light sweep that runs across the fill. */
 body.theme-aurora {
+  --glow-rgb: 94 234 212;
   --surface: linear-gradient(180deg, rgb(255 255 255 / 10%), rgb(255 255 255 / 0%) 55%), rgb(8 14 40 / 84%);
   --surface-boost: transparent;
   --surface-border: rgb(94 234 212 / 28%);
@@ -233,9 +238,10 @@ body.theme-aurora .cd-fill { background: linear-gradient(90deg, #2dd4bf, #a78bfa
 
 /* Holo: the fill and the edge use fixed iridescent colours on purpose; renk only sets the text accent. */
 body.theme-holo {
+  --glow-rgb: 196 181 253;
   --surface: linear-gradient(160deg, rgb(255 255 255 / 8%), rgb(255 255 255 / 0%) 60%), rgb(16 14 26 / 90%);
   --surface-boost: transparent;
-  --surface-border: transparent;
+  --surface-border: rgb(196 181 253 / 30%);
   /* Mid-tone stops so the white value and label keep contrast on the fill. */
   --fill-bg: linear-gradient(90deg, #2563eb, #7c3aed, #db2777, #d97706, #059669, #2563eb);
   --fill-glow: 0 0 16px rgb(196 181 253 / 40%);
@@ -274,6 +280,7 @@ body.theme-holo .ko-bar::before {
 
 /* Ember: warm near-black with fixed ember colours; like holo, renk only sets the text accent. */
 body.theme-ember {
+  --glow-rgb: 251 146 60;
   --surface: rgb(20 10 6 / 90%);
   --surface-boost: transparent;
   --surface-border: rgb(255 110 40 / 55%);
@@ -296,7 +303,7 @@ body.theme-ember {
 body.theme-ember .ko-fill { overflow: visible; }
 body.theme-ember .ko-fill::after {
   inset: 0 -12px 0 auto; width: 36px; opacity: 1;
-  background: radial-gradient(closest-side, rgb(255 244 200 / 95%), rgb(255 150 40 / 55%) 50%, transparent);
+  background: radial-gradient(closest-side, rgb(255 170 70 / 80%), rgb(255 140 40 / 45%) 50%, transparent);
   animation: ko-ember-breathe 2.4s ease-in-out infinite;
 }
 @keyframes ko-ember-breathe {
@@ -313,7 +320,7 @@ body.theme-paper {
   --shadow: 0 1px 2px rgb(90 60 30 / 12%), 0 6px 18px rgb(90 60 30 / 12%);
   /* Light enough that the dark text keeps 4.5:1 even on violet and red. */
   --fill-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 36%, #fff), color-mix(in srgb, var(--accent) 60%, #fff));
-  --fill-glow: none;
+  --fill-glow: inset -2px 0 0 rgb(43 33 24 / 40%);   /* as in pastel */
   --bar-scrim: none;
   --text: #2b2118;
   --muted: #5e4c39;
@@ -331,7 +338,7 @@ body.theme-paper .ko-fill::after { display: none; }
 body.theme-paper .ko-user,
 body.theme-pastel .ko-user { color: color-mix(in srgb, var(--name-color, var(--accent)) 38%, #14110d); }
 /* Dark surfaces: near-black Kick name colours would vanish, so lift them toward white. */
-body:not(.theme-pastel):not(.theme-paper) .ko-user { color: color-mix(in srgb, var(--name-color, var(--accent)) 38%, #fff); text-shadow: 0 1px 2px rgb(0 0 0 / 50%); }
+body:not(.theme-pastel):not(.theme-paper) .ko-user { color: color-mix(in srgb, var(--name-color, var(--accent)) var(--name-mix, 38%), #fff); text-shadow: 0 1px 2px rgb(0 0 0 / 50%); }
 
 /* Retro: arcade pixels. Square corners, hard shadows, a dotted fill and a hard text shadow. */
 body.theme-retro {
@@ -426,8 +433,8 @@ html.ko-quiet .cd-fill { transition: none; }
 }
 /* Goal reached: the accent edge and glow mark the bar, and the goal value is shown at full strength. */
 .ko-bar.is-goal {
-  border-color: rgb(var(--accent-rgb) / 70%);
-  box-shadow: var(--shadow), 0 0 18px rgb(var(--accent-rgb) / 45%);
+  border-color: rgb(var(--glow-rgb) / 70%);
+  box-shadow: var(--shadow), 0 0 18px rgb(var(--glow-rgb) / 45%);
 }
 .ko-bar.is-goal .ko-goal { opacity: 1; }
 /* The fill is full width and slides in from the left: a translate reveal, so its own radius, pattern and tip
@@ -460,7 +467,7 @@ html.ko-quiet .cd-fill { transition: none; }
 .ko-row::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-bar); pointer-events: none;
   opacity: 0; will-change: opacity;
-  box-shadow: inset 0 0 0 3px rgb(var(--accent-rgb) / 70%), inset 0 0 24px rgb(var(--accent-rgb) / 55%);
+  box-shadow: inset 0 0 0 3px rgb(var(--glow-rgb) / 70%), inset 0 0 24px rgb(var(--glow-rgb) / 55%);
 }
 .ko-bar.ko-milestone { animation: ko-rise-in var(--ko-dur-in) var(--ko-ease) backwards, ko-milestone 1.2s ease-out; }
 .ko-bar.ko-milestone .ko-row::before { animation: ko-ring 1.2s ease-out; }
@@ -472,7 +479,7 @@ html.ko-quiet .cd-fill { transition: none; }
 /* Goal reached: a ring, and the fill flashes brighter once. */
 .ko-bar.ko-goal-pulse { animation: ko-rise-in var(--ko-dur-in) var(--ko-ease) backwards; }
 .ko-bar.ko-goal-pulse .ko-row::before {
-  box-shadow: inset 0 0 0 4px rgb(var(--accent-rgb) / 70%), inset 0 0 28px rgb(var(--accent-rgb) / 70%);
+  box-shadow: inset 0 0 0 4px rgb(var(--glow-rgb) / 70%), inset 0 0 28px rgb(var(--glow-rgb) / 70%);
   animation: ko-ring 1.1s ease-out;
 }
 .ko-bar.ko-goal-pulse .ko-fill { animation: ko-goal-flash 1.1s ease-out; }
@@ -489,6 +496,8 @@ html.ko-quiet .cd-fill { transition: none; }
   font-weight: 800; font-size: var(--size-val); color: var(--text); text-shadow: var(--text-shadow);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
+/* Centred boxes, not baselines: the chips sit in the middle of the number beside them. */
+.ko-cur { display: inline-flex; align-items: center; }
 .ko-goal { opacity: .95; }
 .ko-label {
   display: flex; align-items: baseline; gap: 7px; white-space: nowrap; text-shadow: var(--text-shadow);
@@ -537,6 +546,9 @@ body.theme-paper .ko-stat svg { filter: none; }
   font-variant-numeric: tabular-nums; letter-spacing: .2px; white-space: nowrap;
 }
 .ko-sep-v { width: 1px; height: 18px; background: var(--surface-border); }
+/* A full bar has no tip to mark. */
+body.theme-pastel .ko-bar.is-goal, body.theme-paper .ko-bar.is-goal { --fill-glow: none; }
+body.theme-pastel .ko-sep-v { background: rgb(31 41 55 / 22%); }   /* the white edge vanishes on the white panel */
 /* The ring in the text colour keeps the live dot visible when the accent is close to the panel (violet or red on
    dark, yellow on pastel). The pulse is a calm breath: a hard blink beside the numbers pulls the eye all stream. */
 .ko-dot {
@@ -608,7 +620,7 @@ body.chat-row .ko-msg.is-emote-only .ko-emote { height: 1.8em; }
 /* One card at a time. It rises in a little further than a bar does, and leaves upward like a chat message. */
 .ko-alert {
   display: flex; align-items: center; gap: 16px; min-width: 0; max-width: 100%;
-  padding: 14px 24px 14px 16px; border-radius: var(--r-card);
+  padding-block: 14px; padding-inline: 16px 24px; border-radius: var(--r-card);
   background: linear-gradient(var(--surface-boost), var(--surface-boost)), var(--surface);
   border: 1px solid var(--surface-border);
   isolation: isolate;
@@ -655,7 +667,8 @@ body.theme-retro .ko-alert-icon { border-radius: 0; }
 
 /* ---- lists: recent events, leaderboard ---- */
 .ko-list {
-  display: flex; flex-direction: column; gap: 6px; width: 100%; box-sizing: border-box; padding: 12px 14px;
+  /* 5px: ten rows and the shadow under them fit the 400px source in every font. */
+  display: flex; flex-direction: column; gap: 5px; width: 100%; box-sizing: border-box; padding: 12px 14px;
   /* A pill radius would clip a tall card, so the list caps it. */
   border-radius: min(var(--r-card), 22px);
   background: linear-gradient(var(--surface-boost), var(--surface-boost)), var(--surface);
@@ -720,8 +733,9 @@ body.theme-retro .ko-item-icon, body.theme-retro .ko-rank { border-radius: 0; }
 
 /* ---- status / hints ---- */
 .ko-note {
-  position: fixed; top: 6px; right: 8px; max-width: 90%; padding: 2px 8px; border-radius: 6px;
-  font-size: 11px; color: var(--muted); background: rgba(0, 0, 0, .4); transition: opacity .4s;
+  position: fixed; top: 6px; right: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 6px;
+  /* The same plate in every theme: the theme's own text colour is dark in pastel and paper. */
+  font-size: 12px; color: #fff; background: rgb(0 0 0 / 78%); transition: opacity .4s;
 }
 .ko-note.is-hidden { opacity: 0; }
 .ko-hint {
