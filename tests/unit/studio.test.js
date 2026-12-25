@@ -488,6 +488,22 @@ async function testStudio() {
     const file = (await openStudio()).$('cikti').value;
     eq(turkish.filter((name) => file.includes(name)), [], 'Turkish setting names in the generated file');
   });
+
+  await check('studio: the preview gets the announcement, countdown and subscriber values and reloads when they change', async () => {
+    const s = await openStudio();
+    const src = () => new URL(s.$('onizleme').getAttribute('src'), 'http://x/');
+    for (const [tab, name, value] of [
+      ['ticker', 'duyuruMetinleri', 'One | Two'], ['ticker', 'duyuruSn', '9'], ['countdown', 'geriSayimBaslik', 'Back soon'],
+      ['countdown', 'geriSayimDk', '12'], ['countdown', 'geriSayimSaat', '21:30'], ['subscriber', 'aboneSayisi', '55'], ['combined', 'aboneSayisi', '56']
+    ]) {
+      s.$('tab-' + tab).click();
+      const before = src().href;
+      s.set(name, value);
+      await s.clock.advance(1000);
+      ok(src().href !== before, tab + ' reloads for ' + name);
+      eq([src().searchParams.get(name), src().searchParams.get('onizleme')], [value, '1'], tab + ' ' + name);
+    }
+  });
 }
 
 module.exports = { testStudio };
