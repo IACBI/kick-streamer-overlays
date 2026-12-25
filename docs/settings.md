@@ -1,6 +1,6 @@
 # Settings
 
-Every setting lives in `AYARLAR.js`, and the studio writes the same settings into the links it gives you. A link overrides `AYARLAR.js`. An invalid value falls back to its default, and numbers are limited to their range. Yes/no settings accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`. The studio writes the English names. The Turkish names, the pack's original ones, work everywhere too; if a file or link gives both, the Turkish one wins.
+Every setting lives in `AYARLAR.js`, and the studio writes the same settings into the links it gives you. A link overrides `AYARLAR.js`, and it leaves out every value that is already the same in the `AYARLAR.js` next to the studio, so keep that file and the one your overlays read the same. An invalid value falls back to its default, and numbers are limited to their range. Yes/no settings accept `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`. The studio writes the English names. The Turkish names, the pack's original ones, work everywhere too; if a file or link gives both, the Turkish one wins.
 
 | Setting | Turkish name | Values | Default |
 |---|---|---|---|

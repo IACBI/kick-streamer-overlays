@@ -308,6 +308,38 @@ async function testStudio() {
     eq(K.schemaKeys().filter((k) => !(k in listed)), [], 'missing settings');
     eq(K.schemaKeys().filter((k) => listed[k] !== defaults[k]), [], 'values away from the default');
   });
+
+  await check('studio: a link carries every setting that differs from the AYARLAR.js next to it', async () => {
+    const settingsJs = 'window.KICK_OVERLAY_AYARLAR = { theme: "neon", kanal: "filechan", chatMaxMessages: 12, language: "de" };';
+    const s = await openStudio({ settingsJs });
+    eq([s.field('stil').value, s.field('kanal').value, s.field('dil').value], ['glass', '', 'en'], 'the form does not start from the file');
+    s.set('kanal', 'someone');
+    // What an overlay really ends up with: the file, then the link over it.
+    const result = (id) => loadCore({ ayarlar: { theme: 'neon', kanal: 'filechan', chatMaxMessages: 12, language: 'de' }, search: new URL(s.link(id)).search }).K.readSettings();
+    const chat = result('chat');
+    eq([chat.stil, chat.kanal, chat.sohbetMaksMesaj, chat.dil], ['glass', 'someone', 8, 'en'], 'the overlay matches the form');
+    ok(!/chatMaxMessages/.test(s.link('follower')), 'still only what the overlay reads');
+    s.set('stil', 'neon');
+    s.set('kanal', '');
+    ok(!/theme=/.test(s.link('chat')), 'a value the file already gives is left out');
+    eq(result('chat').kanal, '', 'an emptied field empties it on the overlay too');
+    const scene = JSON.parse(s.download('obsIndir'));
+    eq(scene.sources.find((x) => /chat\.html/.test((x.settings.url || ''))).settings.url, s.link('chat'), 'the OBS scene uses the same links');
+  });
+
+  await check('studio: with the shipped AYARLAR.js, or none, links leave the defaults out', async () => {
+    for (const settingsJs of [undefined, '']) {
+      const s = await openStudio({ settingsJs });
+      s.set('dil', 'both');
+      s.doc.querySelectorAll('[data-url]').forEach((el) => eq(new URL(el.value).search, '', el.getAttribute('data-url')));
+    }
+  });
+
+  await check('studio on the relay: links stay bare whatever AYARLAR.js holds', async () => {
+    const s = await openStudio({ served: 'http://127.0.0.1:8790', settingsJs: 'window.KICK_OVERLAY_AYARLAR = { theme: "neon" };' });
+    s.set('stil', 'retro');
+    eq(s.link('chat'), 'http://127.0.0.1:8790/chat.html', 'chat link');
+  });
 }
 
 module.exports = { testStudio };

@@ -142,6 +142,9 @@
   var REMOTE = SELF && typeof K.relayRemote === 'function' && K.relayRemote();
   var KEY_STORE = 'kickRelayKey';
   var KEY_FORMAT = /^[A-Za-z0-9_-]{32,128}$/;
+  // What an overlay gets when its link leaves a setting out: the AYARLAR.js next to the studio, which studio.html loads
+  // for this alone. The form never starts from it. Pages the relay serves have bare links and follow the saved file.
+  var LINK_BASE = K.normalize(SELF ? {} : window.KICK_OVERLAY_AYARLAR);
   var savedJson = null;   // the settings the relay holds, for the unsaved-changes note
   // Links and settings files use the English setting names; the Turkish ones keep working everywhere.
   var EN_NAME = {};
@@ -229,14 +232,14 @@
     return OVERLAYS[0];
   }
 
-  // The link for OBS: only the settings that overlay reads, and only those that differ from the defaults.
+  // The link for OBS: only the settings that overlay reads, and only those that differ from
+  // what the overlay would read from AYARLAR.js, so it always looks like the preview.
   function overlayUrl(o, s) {
     // Served by the relay, a page reads the saved AYARLAR.js, so its link never has to change.
     if (SELF) return REMOTE ? K.relayUrl(new URL(o.file, window.location.href).href) : new URL(o.file, window.location.href).href;
-    var defaults = K.normalize({});
     var q = new URLSearchParams();
     COMMON.concat(o.keys).forEach(function (key) {
-      if (s[key] !== defaults[key]) q.set(enName(key), String(s[key]));
+      if (s[key] !== LINK_BASE[key]) q.set(enName(key), String(s[key]));
     });
     var url = new URL(o.file, window.location.href);
     url.search = q.toString();
@@ -696,7 +699,7 @@
   async function copyDockLink() {
     var s = currentSettings();
     var url = new URL('dock.html', window.location.href);
-    if (s.dil !== K.normalize({}).dil) url.search = 'dil=' + encodeURIComponent(s.dil);
+    if (s.dil !== LINK_BASE.dil) url.search = 'dil=' + encodeURIComponent(s.dil);
     url.hash = '';
     var dockHref = REMOTE ? K.relayUrl(url.href) : url.href;
     try {
