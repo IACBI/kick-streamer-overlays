@@ -27,7 +27,7 @@ const path = require('path');
 
 const { version: VERSION } = require('../package.json');
 const MAX_BODY = 64 * 1024;
-const MAX_CLIENTS = 20;
+const MAX_CLIENTS = 32;                 // 12 overlays, the dock and the studio, open in OBS and in a browser at once
 const MAX_CLIENT_BUFFER = 1024 * 1024;   // an SSE client that falls this far behind is dropped
 const HEARTBEAT_MS = 20000;
 const CHANNEL_TTL_MS = 20 * 1000;
@@ -42,6 +42,10 @@ const DUP_MAX = 4000;
 const SLUG = /^[a-z0-9_-]{1,40}$/;
 const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
 const LOOPBACK_NAME = /^(?:127\.0\.0\.1|localhost|\[::1\])$/i;
+// Chromium opens at most six connections per host name, and an event stream holds one for good. Pages therefore open
+// their stream on a name of their own, <page>.localhost, which browsers always resolve to this computer.
+const EVENTS_HOST = /^[a-z0-9-]{1,63}\.localhost(?::\d+)?$/i;
+const LISTEN_LOOPBACK = /^(?:127(?:\.\d{1,3}){3}|localhost|::1)$/i;
 // Alert bodies carry no id of their own; the signed delivery id is unique, so it becomes the overlay's dedupe key.
 const ALERT_KINDS = new Set(['follow', 'sub', 'gift', 'kicks', 'reward']);
 const CONTROL_GAP_MS = 300;             // dock buttons: fast enough for a double click, not for a flood
@@ -247,10 +251,7 @@ function createRelay(opts) {
   // The stats clock falls back to wall time: stats are created at startup, before any injected clock is trusted.
   const statsNow = () => { try { return o.now(); } catch (e) { return Date.now(); } };
   const stats = createStats({ now: statsNow, file: o.statsFile, labelsDir: o.labelsDir, logger: o.logger });
-  const statsFrame = () => `event: stats
-data: ${JSON.stringify(stats.snapshot())}
-
-`;
+  const statsFrame = () => `event: stats\ndata: ${JSON.stringify(stats.snapshot())}\n\n`;
   let statsTimer = null;
   function statsChanged() {
     if (statsTimer) return;
@@ -496,8 +497,9 @@ data: ${JSON.stringify(stats.snapshot())}
   // Text is the streamer's own (typed into the local dock); it is trimmed and capped like the matching settings,
   // and the pages set it as text only.
   const oneLine = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
-  let countdownState = null, tickerState = null, lastOverlayAt = -Infinity;
-  const overlayFrame = (state) => `event: overlay\ndata: ${JSON.stringify(state)}\n\n`;
+  let countdownState = null, tickerLines = [], lastOverlayAt = -Infinity;
+  // `now` is the relay's clock, so a page on another machine can correct its own.
+  const overlayFrame = (state) => `event: overlay\ndata: ${JSON.stringify(Object.assign({}, state, { now: o.now() }))}\n\n`;
   function handleOverlay(res, q) {
     const target = q.get('target');
     let state;
@@ -518,7 +520,7 @@ data: ${JSON.stringify(stats.snapshot())}
     if (now - lastOverlayAt < CONTROL_GAP_MS) return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': '1' });
     lastOverlayAt = now;
     if (target === 'countdown') countdownState = state;
-    else tickerState = state.lines.length ? state : null;
+    else tickerLines = state.lines;
     const frame = overlayFrame(state);
     for (const c of Array.from(clients)) writeClient(c, frame);
     return send(res, 200, { ok: true, target, clients: clients.size });
@@ -586,7 +588,8 @@ data: ${JSON.stringify(stats.snapshot())}
   async function handleEvents(req, res) {
     // Only loopback names (and in server mode the public address) are served, so a web page cannot reach this port
     // through DNS rebinding.
-    if (!hostOk(req.headers.host)) return send(res, 403, { error: 'forbidden host' });
+    const streamHost = publicOrigin === null && EVENTS_HOST.test(req.headers.host || '') && req.url.split('?')[0] === '/events';
+    if (!hostOk(req.headers.host) && !streamHost) return send(res, 403, { error: 'forbidden host' });
     if (publicOrigin !== null && req.url === kick.webhookPath) return handleWebhook(req, res);
     res.setHeader('Vary', 'Origin');
     const origin = req.headers.origin;
@@ -659,12 +662,12 @@ data: ${JSON.stringify(stats.snapshot())}
       Connection: 'keep-alive'
     });
     res.write(': connected\n\n');
-    if (alertsPaused) res.write(controlFrame('pause'));
+    // The whole state, also when it is the default: a page that reconnects may still hold what was true before.
+    res.write(controlFrame(alertsPaused ? 'pause' : 'resume'));
     // A countdown that ended is not sent again: an old "Going live!" must not replace a fresh page's own countdown.
     if (countdownState && countdownState.deadline > o.now()) res.write(overlayFrame(countdownState));
-    if (tickerState) res.write(overlayFrame(tickerState));
-    // Only a stream that already has numbers is sent; an empty one is what a page starts with anyway.
-    if (stats.hasData()) res.write(statsFrame());
+    res.write(overlayFrame({ target: 'ticker', lines: tickerLines }));
+    res.write(statsFrame());
     clients.add(res);
     const remove = () => clients.delete(res);
     res.on('close', remove);
