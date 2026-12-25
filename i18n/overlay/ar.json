@@ -1,6 +1,6 @@
 {
-  "hint.channel": "⚙ اضبط kanal في AYARLAR.js",
-  "hint.ticker": "⚙ اضبط duyuruMetinleri في AYARLAR.js",
+  "hint.channel": "⚙ اضبط channel في AYARLAR.js",
+  "hint.ticker": "⚙ اضبط announcements في AYARLAR.js",
   "note.auth": "رفض Kick بيانات اعتماد التطبيق",
   "note.rate": "حد طلبات Kick، يُعرض آخر قيمة",
   "note.error": "خطأ من Kick، يُعرض آخر قيمة",

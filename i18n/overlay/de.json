@@ -1,6 +1,6 @@
 {
-  "hint.channel": "⚙ kanal in AYARLAR.js eintragen",
-  "hint.ticker": "⚙ duyuruMetinleri in AYARLAR.js eintragen",
+  "hint.channel": "⚙ channel in AYARLAR.js eintragen",
+  "hint.ticker": "⚙ announcements in AYARLAR.js eintragen",
   "note.auth": "Kick hat die App-Zugangsdaten abgelehnt",
   "note.rate": "Kick-Limit, letzter Wert",
   "note.error": "Kick-Fehler, letzter Wert",

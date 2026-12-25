@@ -31,6 +31,19 @@ async function testLangFiles() {
     }));
   });
 
+  await check('hints name a setting the way the shipped AYARLAR.js does, never by its Turkish name', () => {
+    const file = fs.readFileSync(path.join(ROOT, 'AYARLAR.js'), 'utf8');
+    const turkish = Object.values(loadCore().K.aliases());
+    LANGS.forEach((l) => {
+      [['hint.channel', 'channel'], ['hint.ticker', 'announcements']].forEach(([k, name]) => {
+        ok(packs[l][k].split(' ').includes(name), l + '.' + k + ' names ' + name);
+        ok(new RegExp('^\\s*' + name + '\\s*:', 'm').test(file), name + ' is in AYARLAR.js');
+      });
+      Object.keys(packs[l]).filter((k) => /AYARLAR/.test(JSON.stringify(packs[l][k]))).forEach((k) =>
+        eq(turkish.filter((n) => packs[l][k].split(' ').includes(n)), [], l + '.' + k));
+    });
+  });
+
   await check('placeholders: a translation uses only the English slots, and "other" keeps all of them', () => {
     LANGS.forEach((l) => Object.keys(en).forEach((k) => {
       const enSlots = new Set([].concat(...[].concat(en[k]).map((v) => typeof v === 'object' ? Object.values(v) : [v]).map((v) => [...slots(v)])));

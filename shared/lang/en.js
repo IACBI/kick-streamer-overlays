@@ -1,8 +1,8 @@
 // Generated from i18n/overlay/en.json by tools/build-lang.js. Edit the JSON, then run: npm run build:lang
 (function (g) {
   (g.KICK_LANG = g.KICK_LANG || {}).en = {
-    "hint.channel": "⚙ Set kanal in AYARLAR.js",
-    "hint.ticker": "⚙ Set duyuruMetinleri in AYARLAR.js",
+    "hint.channel": "⚙ Set channel in AYARLAR.js",
+    "hint.ticker": "⚙ Set announcements in AYARLAR.js",
     "note.auth": "Kick app credentials rejected",
     "note.rate": "Kick rate limit, showing last value",
     "note.error": "Kick error, showing last value",
