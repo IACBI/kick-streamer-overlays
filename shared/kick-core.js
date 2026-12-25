@@ -102,7 +102,7 @@
 
   var HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
   // https anywhere, or plain http only for loopback (local mock servers and tests).
-  var CLOCK_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+  var CLOCK_RE = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/;
   var URL_RE = /^(https:\/\/\S+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/i;
 
   function asStr(v, d, max) {
@@ -141,7 +141,8 @@
     if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
     return d;
   }
-  // "HH:MM" 24h, zero-padded; anything else falls back (an empty default means "not set").
+  // "HH:MM" 24h, zero-padded; "20.30", as Turkish and German write it, becomes "20:30". Anything else falls back
+  // (an empty default means "not set").
   function asClock(v, d) {
     var m = typeof v === 'string' ? CLOCK_RE.exec(v.trim()) : null;
     return m ? (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2] : d;
