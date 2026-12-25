@@ -64,7 +64,11 @@
   const TTS_MS_PER_CHAR = 75;
   const TTS_MAX_MS = 30000;
 
-  // Starts reading the alert's message and returns how long the card should stay for it (0 when nothing is read).
+  // The alert being read: { u, started }. It also keeps the utterance referenced, or Chromium may collect it and
+  // never report its end.
+  let talk = null;
+
+  // Starts reading the alert's message. Returns how long that likely takes (0 when nothing is read).
   function speak(ev){
     const text = synth ? K.ttsText(S, ev) : '';
     if (!text) return 0;
@@ -75,9 +79,27 @@
       if (voice) u.voice = voice;
       u.volume = Math.max(0, Math.min(1, S.uyariSesSeviye / 100));
       synth.cancel();
+      const mine = { u, started: false };
+      u.onstart = () => { mine.started = true; };
+      u.onend = u.onerror = () => { if (talk === mine) { talk = null; spoken(); } };
+      talk = mine;
       synth.speak(u);
-    } catch (e) { return 0; }
+    } catch (e) { talk = null; return 0; }
     return Math.min(TTS_MAX_MS, 1500 + text.length * TTS_MS_PER_CHAR);
+  }
+
+  // A card that is being read stays until the voice ends, however slow it is, up to TTS_MAX_MS. The estimate only
+  // decides when the voice reports nothing at all.
+  let shownAt = 0, baseDwell = 0;
+  function stay(ms){
+    if (dwellTimer !== null) clearTimeout(dwellTimer);
+    dwellTimer = setTimeout(dwellOver, Math.max(0, shownAt + ms - performance.now()));
+  }
+  function spoken(){ if (current) stay(baseDwell); }
+  function dwellOver(){
+    if (talk && talk.started && performance.now() - shownAt < TTS_MAX_MS) { stay(TTS_MAX_MS); return; }
+    if (talk) { talk = null; synth.cancel(); }
+    leave();
   }
 
   // Title, name and detail per kind. Everything is set as text; nothing from an event is parsed as markup.
@@ -211,9 +233,9 @@
     const sound = SILENT ? 'off' : media.play(ev.kind);
     const speechMs = speak(ev);
     K.debug({ shown: shown, queued: queue.length, last: ev.kind, sound: sound, speech: speechMs ? speechMs + ' ms' : 'off' });
-    // A card being read stays until the reading is likely done, even with a backlog.
-    const dwell = Math.max(speechMs, queue.length >= BACKLOG ? Math.max(MIN_DWELL_MS, DWELL_MS / 2) : DWELL_MS);
-    dwellTimer = setTimeout(leave, dwell);
+    shownAt = performance.now();
+    baseDwell = queue.length >= BACKLOG ? Math.max(MIN_DWELL_MS, DWELL_MS / 2) : DWELL_MS;
+    stay(Math.max(speechMs, baseDwell));
   }
 
   function leave(){
@@ -229,14 +251,16 @@
     }, outMs(el));
   }
 
-  // Buttons of the OBS dock (dock.html), sent by the relay to every alerts page.
+  // Buttons of the OBS dock (dock.html), sent by the relay to every alerts page. The relay also greets every connect
+  // with the current state, so a resume while running changes nothing.
   function control(action){
     if (action === 'pause') paused = true;
-    else if (action === 'resume') {
+    else if (action === 'resume' && paused) {
       paused = false;
       K.debug({ paused: null });
       if (!current && outTimer === null) showNext();
     } else if (action === 'skip' && current) {
+      talk = null;
       if (synth) synth.cancel();
       if (dwellTimer !== null) { clearTimeout(dwellTimer); dwellTimer = null; }
       leave();
