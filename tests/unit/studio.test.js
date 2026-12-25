@@ -228,6 +228,15 @@ async function testStudio() {
     eq(s.$('relayAdresi').value, 'https://relay.example.test', 'typed address');
   });
 
+  await check('studio import: English setting names work, and a Turkish name in the same file wins', async () => {
+    const s = await openStudio();
+    eq(s.importJson({ theme: 'neon', channel: 'Some_One' }), '2 settings imported.', 'message');
+    eq([s.field('stil').value, s.field('kanal').value], ['neon', 'some_one'], 'fields');
+    eq(s.importJson({ settings: { stil: 'retro', theme: 'paper', relayAddress: 'http://127.0.0.1:9000' } }), '2 settings imported.', 'both names');
+    eq([s.field('stil').value, s.$('relayAdresi').value], ['retro', 'http://127.0.0.1:9000'], 'the Turkish name wins');
+    eq(s.importJson({ theme: 'soft', kickClientSecret: 'x', evil: 1, channel: {} }), '1 settings imported. 3 unknown or private fields were ignored.', 'whitelist');
+  });
+
   await check('studio: refused custom CSS stays in its box with the warning, and is never used', async () => {
     const bad = 'body { background: url(x.png) }';
     const storage = fakeStorage();

@@ -1315,11 +1315,15 @@
       try { data = JSON.parse(String(reader.result)); } catch (e) { data = null; }
       var src = isPlainObject(data) && isPlainObject(data.settings) ? data.settings : data;
       if (!isPlainObject(src)) { say(box, 'err', t('backup.badFile')); return; }
+      var names = K.aliases();
       var allowed = K.schemaKeys().concat(['relayAdresi']);
       var picked = {};
       var count = 0, ignored = 0, relayRefused = false;
-      Object.keys(src).forEach(function (key) {
-        var v = src[key];
+      Object.keys(src).forEach(function (name) {
+        // English names as in links and AYARLAR.js; a Turkish name in the same file wins.
+        var key = Object.prototype.hasOwnProperty.call(names, name) ? names[name] : name;
+        if (key !== name && Object.prototype.hasOwnProperty.call(src, key)) return;
+        var v = src[name];
         var primitive = typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
         if (key === 'relayAdresi') relayRefused = !importedRelay(v);
         if (allowed.indexOf(key) >= 0 && primitive && !(key === 'relayAdresi' && relayRefused)) { picked[key] = v; count++; } else { ignored++; }
