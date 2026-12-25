@@ -31,6 +31,7 @@ Thanks for helping make the pack better. This project is by 𝓐.𝓒.𝓑 and f
 | `relay/site.js` | Serves the pack's pages on the relay's local port and saves the studio's settings and credentials. |
 | `relay/record.js` | Record mode: redacted copies of verified webhooks in `recordings/`. |
 | `relay/stats.js` | This stream's numbers (totals, recent events, leaderboards, sub train), saved to `kick-relay-stats.json` and written to `labels/`. |
+| `relay/kick-live.js` | Kick's realtime feed: chat, subscriptions and Kicks without a Kick app or a tunnel. |
 | `relay/setup.js` | Guided setup: asks for the channel and the Kick app, checks them, saves them. |
 | `relay/tunnel.js` | Runs and restarts the cloudflared quick tunnel for `--tunnel`. |
 | `relay/webhook.js` | Signature check, freshness, replay guard, rate limit and event normalization. |
@@ -48,6 +49,7 @@ Thanks for helping make the pack better. This project is by 𝓐.𝓒.𝓑 and f
 | `i18n/overlay/<code>.json`, `i18n/studio/<code>.json` | The translations: overlay and dock texts, and studio texts and choice labels. English is the reference. |
 | `tools/build-lang.js` | Writes `shared/lang/**/*.js` from `i18n/` (`--check` only compares; `--status` reports missing and untranslated texts). |
 | `tools/build-core.js` | Joins `src/core/` into `shared/kick-core.js` (`--check` only compares; CI runs it). |
+| `tools/bundle-release.sh` | Builds the release zips with one system's relay inside the overlay folder. CI runs it on Linux and macOS too. |
 | `tools/sync-version.js` | Copies the `package.json` version into `shared/kick-core.js` (`--check` only compares). |
 | `tools/changelog-notes.js` | Prints one version's section of `CHANGELOG.md`, used as the release notes. |
 | `tools/record-previews.js` | Re-creates the images in `screenshots/`. |
@@ -109,7 +111,7 @@ It needs Node.js 22 or newer, Chrome or Edge, and `ffmpeg` on the PATH.
 
 ## Pull requests
 
-Keep a change focused, say what you checked, and keep the English and Türkçe README sections in step. Text changes go into every language file. Commit messages: a short imperative subject line. CI must pass: tests on Node.js 20, 22 and 24, lint, the type check, the Chrome tests, the visual contrast and layout gate in every label language, the relay executable and CodeQL.
+Keep a change focused, say what you checked, and keep the English and Türkçe README sections in step. Text changes go into every language file. Commit messages: a short imperative subject line. CI must pass: tests on Node.js 20, 22 and 24, lint, the type check, the Chrome tests, the visual contrast and layout gate in every label language, the relay executable, the server-mode image and CodeQL.
 
 ## Releasing
 

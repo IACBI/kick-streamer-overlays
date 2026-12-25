@@ -1,6 +1,6 @@
 # The relay in server mode: studio, overlays and Kick webhooks on one port, behind your HTTPS reverse proxy.
 # See docs/cloud.md. Settings, the access key and stream stats live in the /data volume.
-FROM node:22.22.0-alpine3.22@sha256:7aa86fa052f6e4b101557ccb56717cb4311be1334381f526fe013418fe157384
+FROM node:22.24.0-alpine3.25@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 WORKDIR /app
 # Only what the relay and the pages need at runtime; the relay itself has no npm dependencies.

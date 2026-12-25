@@ -30,6 +30,11 @@ jobs:
           set +e
           node tools/kick-drift.js | tee drift.txt
           echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: The check itself failed
+        if: steps.check.outputs.code != '0' && steps.check.outputs.code != '1'
+        run: |
+          echo "::error::tools/kick-drift.js stopped before it finished (see the step above)"
+          exit 1
       - name: Report drift as an issue
         if: steps.check.outputs.code == '1'
         env:

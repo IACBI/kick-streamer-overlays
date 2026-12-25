@@ -6,7 +6,7 @@ body:
     id: part
     attributes:
       label: Which part?
-      options: [follower-bar, subscriber-bar, combined-bar, info-panel, chat, countdown, ticker, studio, relay, docs]
+      options: [follower-bar, subscriber-bar, combined-bar, kicks-bar, sub-train, info-panel, chat, alerts, events, leaderboard, countdown, ticker, dock, studio, relay, docs]
     validations:
       required: true
   - type: textarea
