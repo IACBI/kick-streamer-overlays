@@ -195,6 +195,19 @@
     $('renkMetin').value = s.renk;
   }
 
+  // Custom CSS the overlays refuse: K.normalize turns it into an empty value. A lone comment is not refused, only empty.
+  function cssRefused(raw) {
+    return typeof raw === 'string' && raw.replace(/\/\*[\s\S]*?\*\//g, '').trim() !== '' && K.normalize({ ozelCss: raw }).ozelCss === '';
+  }
+
+  // Writes settings back normalized, so the form shows what is used. Refused custom CSS keeps its text, next to the
+  // warning that explains it, until the user fixes or clears it.
+  function writeBack(raw) {
+    var s = K.normalize(raw);
+    writeForm(s);
+    if (cssRefused(raw.ozelCss)) form.elements.namedItem('ozelCss').value = raw.ozelCss;
+  }
+
   // Only what that overlay reads, so edits to other overlays' settings never reload the frame.
   function previewQuery(o, s, sample) {
     var q = new URLSearchParams();
@@ -574,7 +587,7 @@
   }
 
   function applyLook(look) {
-    writeForm(K.normalize(Object.assign(currentSettings(), look)));
+    writeBack(Object.assign(readRaw(), look));
     update();
   }
 
@@ -1060,7 +1073,7 @@
     try {
       var saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
       if (saved && typeof saved === 'object') {
-        writeForm(K.normalize(saved));
+        writeBack(saved);
         var r = K.normalizeLocal({ relayAdresi: saved.relayAdresi }).relayAdresi;
         relayEl.value = r === RELAY_DEFAULT ? '' : r;
         return true;
@@ -1083,7 +1096,7 @@
   // rely on it. A first visit to the studio starts on the visitor's own language instead.
   function firstRunLabels() {
     var pick = browserLang(K.enums('dil').filter(function (v) { return v !== 'both'; }));
-    writeForm(K.normalize(Object.assign(readRaw(), { dil: pick })));
+    writeBack(Object.assign(readRaw(), { dil: pick }));
   }
 
   function saveUi() {
@@ -1130,8 +1143,7 @@
 
   // The overlays ignore a custom CSS value they refuse, so the studio says so instead of showing nothing.
   function checkCss() {
-    var raw = $('ozelCss').value.trim();
-    var refused = raw !== '' && K.normalize({ ozelCss: raw }).ozelCss === '';
+    var refused = cssRefused($('ozelCss').value);
     var warn = $('css-uyari');
     warn.hidden = !refused;
     warn.textContent = refused ? t('warn.css') : '';
@@ -1312,7 +1324,7 @@
       });
       var relayNote = relayRefused ? t('backup.relayKept') : '';
       if (!count) { say(box, 'err', t('backup.empty') + relayNote); return; }
-      writeForm(K.normalize(Object.assign(readRaw(), picked)));
+      writeBack(Object.assign(readRaw(), picked));
       if (Object.prototype.hasOwnProperty.call(picked, 'relayAdresi')) {
         var r = importedRelay(picked.relayAdresi);
         relayEl.value = r === RELAY_DEFAULT ? '' : r;
@@ -1357,7 +1369,7 @@
 
     // Blur or pick: write the normalized values back so the form shows what is used.
     form.addEventListener('change', function () {
-      writeForm(currentSettings());
+      writeBack(readRaw());
       if (relayEl.value.trim()) relayEl.value = relayValue();
       update();
     });
@@ -1372,7 +1384,7 @@
       btn.addEventListener('click', function () {
         var p = PRESETS[btn.getAttribute('data-preset')];
         if (!p) return;
-        writeForm(K.normalize(Object.assign(currentSettings(), p)));
+        writeBack(Object.assign(readRaw(), p));
         update();
       });
     });

@@ -227,6 +227,36 @@ async function testStudio() {
     s.set('relayAdresi', 'https://relay.example.test/');
     eq(s.$('relayAdresi').value, 'https://relay.example.test', 'typed address');
   });
+
+  await check('studio: refused custom CSS stays in its box with the warning, and is never used', async () => {
+    const bad = 'body { background: url(x.png) }';
+    const storage = fakeStorage();
+    const s = await openStudio({ storage });
+    const kept = (when) => {
+      eq(s.field('ozelCss').value, bad, 'text ' + when);
+      ok(!s.$('css-uyari').hidden && s.$('css-uyari').textContent !== '', 'warning ' + when);
+      ok(!/customCss/.test(s.link('follower')), 'link ' + when);
+    };
+    s.set('ozelCss', bad);
+    kept('after leaving the box');
+    s.set('kanal', 'someone');
+    kept('after another edit');
+    s.doc.querySelector('[data-preset="neon"]').click();
+    kept('after a quick look');
+    s.importJson({ stil: 'retro' });
+    kept('after an import');
+    ok(!JSON.parse(s.download('disaAktar')).settings.ozelCss, 'export');
+    const again = await openStudio({ storage });
+    eq(again.field('ozelCss').value, bad, 'text after a reload');
+    ok(!again.$('css-uyari').hidden, 'warning after a reload');
+
+    s.set('ozelCss', ' .ko-label { color: red } ');
+    eq(s.field('ozelCss').value, '.ko-label { color: red }', 'accepted CSS is written back normalized');
+    ok(s.$('css-uyari').hidden && /customCss=/.test(s.link('follower')), 'accepted CSS is used');
+    s.set('ozelCss', bad);
+    s.$('sifirlaEvet').click();
+    eq(s.field('ozelCss').value, '', 'reset clears it');
+  });
 }
 
 module.exports = { testStudio };
