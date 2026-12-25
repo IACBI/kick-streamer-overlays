@@ -301,6 +301,15 @@ async function testReadSettings() {
     ok(s.recent.length >= 10 && s.topGifters.length >= 5 && s.topKicks.length >= 5, 'sample covers 10 events and 5 names');
   });
 
+  await check('Turkish capitals match their small letters in the blocked words and the hidden rewards', () => {
+    const s = K.normalize({ uyariTts: true, uyariTtsYasak: 'kız, istanbul', uyariOdulGizle: 'ilk ödül | Işık' });
+    const say = (message) => K.ttsText(s, { kind: 'kicks', username: 'a', message });
+    ['KIZ', 'kız', 'İSTANBUL', 'istanbul', 'I\u0307stanbul'].forEach((w) => eq(say('selam ' + w), '', w));
+    eq(say('IŞIK İyi'), 'a: IŞIK İyi', 'what is read keeps its letters');
+    ['İlk Ödül', 'ILK ÖDÜL', 'IŞIK', 'ışık'].forEach((title) => eq(K.rewardHidden(s, title), true, title));
+    eq(K.rewardHidden(s, 'Son Ödül'), false, 'another title');
+  });
+
   await check('ttsText: off by default; reads Kicks and reward messages; drops links; blocks words; cuts at a word', () => {
     const { K } = loadCore();
     const ev = { kind: 'kicks', username: 'Luna', message: 'GG well played' };

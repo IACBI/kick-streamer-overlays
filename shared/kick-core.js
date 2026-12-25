@@ -1306,11 +1306,17 @@
     });
   }
 
+  // Lower case for comparing only. Turkish has two i's (I/ı and İ/i) that toLowerCase does not pair up: KIZ gives
+  // "kiz", not "kız", and İ gives an i with a combining dot. Both sides are folded to a plain i.
+  function fold(v) {
+    return String(v || '').toLowerCase().replace(/\u0131/g, 'i').replace(/\u0307/g, '');
+  }
+
   // Rewards the streamer hid from the alerts (uyariOdulGizle: titles separated by |), compared without case.
   function rewardHidden(s, title) {
-    var t = String(title || '').trim().toLowerCase();
+    var t = fold(title).trim();
     if (!t) return false;
-    return String(s.uyariOdulGizle || '').split('|').some(function (x) { return x.trim().toLowerCase() === t; });
+    return String(s.uyariOdulGizle || '').split('|').some(function (x) { return fold(x).trim() === t; });
   }
 
   // What text-to-speech reads for a Kicks or reward alert, or '' for nothing. Links are dropped and the message is
@@ -1325,9 +1331,9 @@
     var msg = clean(ev.message);
     var name = clean(ev.username).slice(0, 40);
     if (!msg) return '';
-    var hay = (name + ' ' + msg).toLowerCase();
+    var hay = fold(name + ' ' + msg);
     var blocked = String(s.uyariTtsYasak || '').split(',').some(function (w) {
-      w = w.trim().toLowerCase();
+      w = fold(w).trim();
       return w !== '' && hay.indexOf(w) !== -1;
     });
     if (blocked) return '';
