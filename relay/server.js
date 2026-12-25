@@ -13,10 +13,11 @@
 //   or  kick-relay(.exe) from a release, placed next to AYARLAR.js (no Node.js needed)
 
 const crypto = require('crypto');
+const fs = require('fs');
 const http = require('http');
 const { ReplayGuard, TokenBucket, normalizeEvent } = require('./webhook.js');
 const { createKickAdapter, WEBHOOK_PATH } = require('./kick.js');
-const { ROOT, loadConfig, loadRelayKey, parsePort } = require('./config.js');
+const { ROOT, isSea, dataDir, loadConfig, loadRelayKey, parsePort } = require('./config.js');
 const { createLogger } = require('./log.js');
 const { startTunnel, cloudflaredPath, cloudflaredFound } = require('./tunnel.js');
 const { createStats } = require('./stats.js');
@@ -764,6 +765,7 @@ function createRelay(opts) {
     setTunnel(url) { tunnelUrl = typeof url === 'string' && /^https:\/\//.test(url) ? url : null; },
     chatReady,
     hasPack: site.hasPack,
+    channel: slugOption,
     hasCredentials: () => api.hasCredentials(),
     /**
      * Listens, then looks the channel up at Kick without waiting for it: with Kick out of reach that takes half a
@@ -801,10 +803,6 @@ function createRelay(opts) {
   };
 }
 
-function isSea() {
-  try { return require('node:sea').isSea(); } catch (e) { return false; }
-}
-
 // Opens a fixed local URL in the default browser. The URL is built here from a port number, never from input.
 function openBrowser(url, log) {
   const { spawn } = require('child_process');
@@ -815,6 +813,28 @@ function openBrowser(url, log) {
     child.on('error', () => log.log('  (Could not open a browser; open the address above yourself.)'));
     child.unref();
   } catch (e) { log.log('  (Could not open a browser; open the address above yourself.)'); }
+}
+
+/**
+ * Whether a relay of this kind already answers on the port. Asked without the access key, which must not go to
+ * an unknown program; the relay's refusal is what identifies it.
+ * @param {number} port
+ * @returns {Promise<boolean>}
+ */
+function relayAnswers(port) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 2000 }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { text += c; if (text.length > 1000) req.destroy(); });
+      res.on('end', () => {
+        try { resolve(res.statusCode === 401 && JSON.parse(text).error === 'bad key'); } catch (e) { resolve(false); }
+      });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(false));
+    req.on('close', () => resolve(false));     // no-op once settled
+  });
 }
 
 // ---- command line ----
@@ -829,15 +849,31 @@ function main(env = process.env, argv = process.argv.slice(2)) {
   // Server mode (RELAY_PUBLIC_URL): settings, key and stats live in RELAY_DATA_DIR (a volume in a container), the relay
   // listens on RELAY_HOST, and no tunnel or browser is started.
   const publicUrl = env.RELAY_PUBLIC_URL || null;
-  const DATA = env.RELAY_DATA_DIR ? path.resolve(env.RELAY_DATA_DIR) : ROOT;
-  let relay;
+  const host = env.RELAY_HOST || '127.0.0.1';
+  const DATA = dataDir(env);
+  const mayOpen = env.RELAY_OPEN !== '0' && (argv.includes('--open') || isSea());
+  // A double-clicked executable closes its window when it ends; the reason stays readable for a moment.
+  const quit = (code) => {
+    if (!isSea() || !process.stdout.isTTY) return process.exit(code);
+    log.log('  This window closes in 20 seconds.');
+    return setTimeout(() => process.exit(code), 20000);
+  };
+  let relay, eventsPortAsked = 0;
   try {
+    // Without a public address the relay hands its access key to every page it serves, which is right on this computer
+    // only.
+    if (!publicUrl && !LISTEN_LOOPBACK.test(host)) {
+      throw new Error(`RELAY_HOST=${host} would give everyone on the network the access key. Remove RELAY_HOST, `
+        + 'or set RELAY_PUBLIC_URL to the https:// address in front of the relay (see docs/cloud.md).');
+    }
+    fs.mkdirSync(DATA, { recursive: true });
+    eventsPortAsked = parsePort(env.RELAY_EVENTS_PORT, 8790, 'RELAY_EVENTS_PORT');
     relay = createRelay({
-      host: env.RELAY_HOST || '127.0.0.1',
+      host,
       publicUrl,
       configRoot: DATA,
       webhookPort: parsePort(env.RELAY_WEBHOOK_PORT, 8788, 'RELAY_WEBHOOK_PORT'),
-      eventsPort: parsePort(env.RELAY_EVENTS_PORT, 8790, 'RELAY_EVENTS_PORT'),
+      eventsPort: eventsPortAsked,
       broadcasterUserId: String(env.RELAY_BROADCASTER_ID || ''),
       allowAnyBroadcaster: env.RELAY_ALLOW_ANY_BROADCASTER === '1',
       fetchImpl: globalThis.fetch,
@@ -850,7 +886,8 @@ function main(env = process.env, argv = process.argv.slice(2)) {
     });
   } catch (e) {
     log.error('Could not start the relay:', e.message);
-    process.exit(1);
+    quit(1);
+    return;
   }
   // Ctrl+C or a service stop closes the sockets and ends open overlay streams before the process exits.
   let tunnel = null, webhookPortNow = 0;
@@ -880,7 +917,7 @@ function main(env = process.env, argv = process.argv.slice(2)) {
   process.once('SIGINT', () => shutdown('SIGINT'));
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   log.log(`Kick relay ${VERSION} starting...`);
-  relay.start().then(({ webhookPort, eventsPort, chat }) => {
+  relay.start().then(({ webhookPort, eventsPort, chat, ready }) => {
     log.log('Kick relay running.');
     if (publicUrl) log.log(`  Server mode. Webhook URL for your Kick app: ${new URL(publicUrl).origin}${WEBHOOK_PATH}`);
     else log.log(`  Webhook (expose this through a tunnel): http://127.0.0.1:${webhookPort}${WEBHOOK_PATH}`);
@@ -897,25 +934,39 @@ function main(env = process.env, argv = process.argv.slice(2)) {
       : '  Open it in your browser, pick a look, press "Save", and paste the overlay links into OBS.');
     log.log('');
     // The executable is usually started with a double click: open the studio for the user. RELAY_OPEN=0 turns it off.
-    if (packHere && !publicUrl && env.RELAY_OPEN !== '0' && (argv.includes('--open') || isSea())) openBrowser(studioUrl, log);
+    if (packHere && !publicUrl && mayOpen) openBrowser(studioUrl, log);
     if (chat) {
       if (env.RELAY_ALLOW_ANY_BROADCASTER === '1' && !env.RELAY_BROADCASTER_ID) log.log('  Chat and alerts: accepting events for ANY broadcaster (RELAY_ALLOW_ANY_BROADCASTER=1).');
+    } else if (!relay.channel()) {
+      log.warn('  WARNING: no channel saved yet, so chat and alerts cannot start.');
+      log.warn('  Set your channel in the studio and press Save, or run the guided setup: "node relay/setup.js" (or "kick-relay setup").');
     } else {
-      log.warn('  WARNING: no channel yet, so chat and alerts cannot start.');
-      log.warn('  Set your channel in the studio and press Save, or set RELAY_BROADCASTER_ID.');
-      log.warn('  The guided setup does that: "node relay/setup.js" (or "kick-relay setup").');
+      log.log(`  Channel: ${relay.channel()}. Asking Kick about it...`);
+      ready.then((r) => {
+        // With the live feed on, or with credentials, a failed lookup has already said so and is tried again.
+        if (r.chat || env.RELAY_KICK_LIVE !== '0' || relay.hasCredentials()) return;
+        log.warn('  WARNING: the Kick live feed is off (RELAY_KICK_LIVE=0), so chat and alerts need Kick app credentials or RELAY_BROADCASTER_ID.');
+      });
     }
     log.log(env.RELAY_KEY
       ? '  Overlay access key: taken from RELAY_KEY (overlays need the same value).'
       : publicUrl
         ? `  Overlay access key: stored in ${path.join(DATA, 'AYARLAR.relay.js')}. Pages on the public address never receive it.`
         : '  Overlay access key: stored in AYARLAR.relay.js (overlays load it automatically).');
-  }).catch((e) => {
-    log.error('Could not start the relay:', e.message);
-    process.exit(1);
+  }).catch(async (e) => {
+    relay.stop();
+    if (e.code !== 'EADDRINUSE') { log.error('Could not start the relay:', e.message); quit(1); return; }
+    const url = `http://127.0.0.1:${eventsPortAsked}/`;
+    log.error(`Could not start the relay: port ${e.port} is already in use.`);
+    if (!publicUrl && await relayAnswers(eventsPortAsked)) {
+      log.error(`  A relay is already running. Its studio: ${url}`);
+      if (mayOpen) { openBrowser(url, log); setTimeout(() => process.exit(0), 1000); return; }
+    } else log.error(`  The relay may already be running: open ${url} to check.`);
+    log.error(`  To use another port, set ${e.port === eventsPortAsked ? 'RELAY_EVENTS_PORT' : 'RELAY_WEBHOOK_PORT'}.`);
+    quit(1);
   });
 }
 
 if (require.main === module) main();
 
-module.exports = { createRelay, main, VERSION };
+module.exports = { createRelay, relayAnswers, main, VERSION };
