@@ -420,7 +420,7 @@
         try { r = await Promise.resolve().then(fn); } catch (e) { r = null; }
         inflight = null;
         if (!active) return;
-        var delay, ra = 0, end = Date.now();
+        var delay, end = Date.now();
         if (r && r.ok) {
           failures = 0;
           delay = spread(interval);
@@ -428,7 +428,7 @@
         } else {
           failures += 1;
           delay = Math.min(maxBackoff, spread(interval * Math.pow(2, failures)));
-          ra = (r && Number(r.retryAfterMs)) || 0;
+          var ra = (r && Number(r.retryAfterMs)) || 0;
           if (ra > delay) delay = ra;
           showFrom = end + delay;
           // Our own back-off was a guess about a dead network; a pause Kick asked for still holds.

@@ -307,6 +307,7 @@ async function testReadSettings() {
   });
 
   await check('Turkish capitals match their small letters in the blocked words and the hidden rewards', () => {
+    const { K } = loadCore();
     const s = K.normalize({ uyariTts: true, uyariTtsYasak: 'kız, istanbul', uyariOdulGizle: 'ilk ödül | Işık' });
     const say = (message) => K.ttsText(s, { kind: 'kicks', username: 'a', message });
     ['KIZ', 'kız', 'İSTANBUL', 'istanbul', 'I\u0307stanbul'].forEach((w) => eq(say('selam ' + w), '', w));
