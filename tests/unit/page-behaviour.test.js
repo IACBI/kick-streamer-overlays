@@ -1,7 +1,7 @@
 'use strict';
 // Overlay pages run as they are, through page-dom.js: what they show for a sequence of relay frames and polls.
 
-const { check, section, eq, ok, fakeNet, RELAY, HEALTH, SUBS_OK } = require('./harness.js');
+const { check, section, eq, ok, fakeNet, fakeClock, fakeStorage, RELAY, HEALTH, SUBS_OK } = require('./harness.js');
 const { openPage } = require('./page-dom.js');
 
 const S = (over) => Object.assign({ kanal: 'x', dil: 'en', animasyon: 'off' }, over);
@@ -93,6 +93,41 @@ async function testPageRelayFrames() {
     ok(!p.$('title').classList.contains('is-swap'), 'no second fade');
     p.relay('overlay', Object.assign({ now: p.clock.t }, frame, { deadline: p.clock.t + 120000 }));
     ok(p.$('title').classList.contains('is-swap'), 'a new countdown does fade');
+  });
+
+  await check('countdown: a settings save keeps the running countdown; a refresh by hand or new minutes restart it', async () => {
+    const storage = fakeStorage();
+    const clock = fakeClock();
+    let rev = 1, reloads = 0;
+    const net = fakeNet((c) => (c.url.includes('/settings/rev') ? { status: 200, body: { rev } } : { status: 404, body: {} }));
+    const open = (settings) => openPage('countdown.html', {
+      settings: S(settings), clock, served: true, sessionStorage: storage, fetch: net.fetch,
+      location: { protocol: 'http:', hostname: '127.0.0.1', origin: RELAY, reload: () => { reloads += 1; } }
+    });
+    const close = (p) => { p.leave(); clock.timers = []; };
+    let p = open();
+    await clock.advance(60000);
+    eq(p.$('time').textContent, '04:00', 'before the save');
+    rev = 2;
+    await clock.advance(3000);
+    eq(reloads, 1, 'the save reloads the page');
+    close(p);
+    p = open({ stil: 'neon' });
+    eq(p.$('time').textContent, '03:57', 'goes on after the save');
+    close(p);
+    p = open({ stil: 'neon' });
+    eq(p.$('time').textContent, '05:00', 'a refresh by hand starts again');
+    p.relay('overlay', { target: 'countdown', deadline: clock.t + 1000, total: 1000, title: 'Break' });
+    await clock.advance(2000);
+    storage.setItem('ko:autoReload', '1');
+    close(p);
+    p = open();
+    eq(p.$('time').textContent, '00:00', 'a finished dock countdown stays finished');
+    storage.setItem('ko:autoReload', '1');
+    close(p);
+    p = open({ geriSayimDk: 10 });
+    eq(p.$('time').textContent, '10:00', 'new minutes start a new countdown');
+    close(p);
   });
 
   await check('sub-train: relay times are read with the relay clock, and an empty stats frame ends the train', async () => {

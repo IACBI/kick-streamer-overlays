@@ -14,6 +14,7 @@
     urlOverrides: urlOverrides,
     relayServed: relayServed,
     relayRemote: relayRemote,
+    autoReloaded: autoReloaded,
     isPreview: isPreview,
     isDebug: isDebug,
     sample: SAMPLE,

@@ -103,9 +103,30 @@
   const start = Date.now();
   let deadline = target(start);
   let baseMs = PREVIEW ? 300000 : deadline - start;
+  let dockTitle = '';     // title of a countdown started from the dock
+
+  // Saving a setting reloads a page the relay serves. That must not start a running minutes countdown again, so it
+  // is kept for exactly that reload, unless the minutes themselves were changed. A refresh by hand still restarts it.
+  const KEEP_KEY = 'ko:countdown';
+  const keeps = K.relayServed() && !PREVIEW && !S.geriSayimSaat;
+  function remember(){
+    if (!keeps) return;
+    try { sessionStorage.setItem(KEEP_KEY, JSON.stringify({ minutes: S.geriSayimDk, deadline, total: baseMs, title: dockTitle })); } catch (e) { /* storage blocked */ }
+  }
+  if (keeps && K.autoReloaded()) {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(KEEP_KEY));
+      if (kept && kept.minutes === S.geriSayimDk && Number.isFinite(kept.deadline) && kept.total > 0) {
+        deadline = kept.deadline;
+        baseMs = kept.total;
+        dockTitle = String(kept.title || '');
+      }
+    } catch (e) { /* nothing kept */ }
+  }
+  remember();
   const defaultTitle = () => S.geriSayimBaslik || K.t(S, 'countdown.soon');
 
-  elTitle.textContent = defaultTitle();
+  elTitle.textContent = dockTitle || defaultTitle();
   K.debug({
     mode: PREVIEW ? 'preview' : S.geriSayimSaat ? 'clock ' + S.geriSayimSaat : S.geriSayimDk + ' min',
     target: new Date(deadline).toLocaleString()
@@ -153,7 +174,9 @@
     lastFrame = frame;
     baseMs = Math.max(1, total);
     panel.classList.remove('is-done');
-    setTitle(typeof ev.title === 'string' && ev.title ? ev.title.slice(0, 60) : defaultTitle());
+    dockTitle = typeof ev.title === 'string' ? ev.title.slice(0, 60) : '';
+    remember();
+    setTitle(dockTitle || defaultTitle());
     shown = -1;
     if (timer === null) timer = setInterval(render, 250);
     render();
