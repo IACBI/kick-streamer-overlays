@@ -68,4 +68,42 @@ async function testPageBars() {
   });
 }
 
-module.exports = { testPageBars };
+async function testPageRelayFrames() {
+  section('Pages: relay frames');
+
+  await check('countdown: a relay clock that is ahead or behind does not change the time left; no `now` works as before', async () => {
+    for (const skew of [90000, -130000, 0]) {
+      const p = openPage('countdown.html', { settings: S() });
+      const now = p.clock.t + skew;
+      p.relay('overlay', { target: 'countdown', deadline: now + 180000, total: 180000, now });
+      eq(p.$('time').textContent, '03:00', 'skew ' + skew);
+    }
+    const old = openPage('countdown.html', { settings: S() });
+    old.relay('overlay', { target: 'countdown', deadline: old.clock.t + 60000, total: 60000 });
+    eq(old.$('time').textContent, '01:00', 'older relay');
+  });
+
+  await check('countdown: the same frame after a reconnect does not replay the title change', async () => {
+    const p = openPage('countdown.html', { settings: S({ animasyon: 'normal' }) });
+    const frame = { target: 'countdown', deadline: p.clock.t + 60000, total: 60000, title: 'Break' };
+    p.relay('overlay', Object.assign({ now: p.clock.t }, frame));
+    await p.clock.advance(1000);
+    eq(p.$('title').textContent, 'Break', 'title');
+    p.relay('overlay', Object.assign({ now: p.clock.t }, frame));
+    ok(!p.$('title').classList.contains('is-swap'), 'no second fade');
+    p.relay('overlay', Object.assign({ now: p.clock.t }, frame, { deadline: p.clock.t + 120000 }));
+    ok(p.$('title').classList.contains('is-swap'), 'a new countdown does fade');
+  });
+
+  await check('sub-train: relay times are read with the relay clock, and an empty stats frame ends the train', async () => {
+    const p = openPage('sub-train.html', { settings: S({ trenSn: 120 }) });
+    const now = p.clock.t - 130000;
+    p.relay('stats', { now, subTimes: [{ at: now, n: 2 }] });
+    ok(!p.$('bar').classList.contains('is-idle'), 'train shown');
+    eq([p.$('count').textContent, p.$('left').textContent], ['×2', '2:00'], 'count and time left');
+    p.relay('stats', { now, subTimes: [] });
+    ok(p.$('bar').classList.contains('is-idle'), 'gone after a reset');
+  });
+}
+
+module.exports = { testPageBars, testPageRelayFrames };

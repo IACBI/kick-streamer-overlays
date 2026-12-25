@@ -139,7 +139,12 @@
     return;
   }
   stopRelay = K.connectRelay(S.relayAdresi + '/events', {
-    onMessage: (ev) => { if (ev.kind === 'stats') { times = K.parseStats(ev).subTimes; update(); } },
+    onMessage: (ev) => {
+      if (ev.kind !== 'stats') return;
+      const offset = K.clockOffset(ev);
+      times = K.parseStats(ev).subTimes.map((x) => ({ at: x.at + offset, n: x.n }));
+      update();
+    },
     onStatus: onStatus
   });
 })();

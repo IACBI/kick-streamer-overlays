@@ -4,6 +4,13 @@
   // Event names the relay streams (relay/server.js). Each page acts on the kinds it shows and ignores the rest.
   var RELAY_EVENTS = ['chat', 'ban', 'delete', 'follow', 'sub', 'gift', 'kicks', 'reward', 'live', 'meta', 'control', 'overlay', 'stats'];
 
+  // Relay times are read on this computer's clock: frames with times also carry the relay's `now`, and the difference
+  // is what to add to them. 0 for a frame from an older relay. Matters when the relay runs on another machine.
+  function clockOffset(ev) {
+    var now = ev && ev.now;
+    return typeof now === 'number' && isFinite(now) && now > 0 ? Date.now() - now : 0;
+  }
+
   // Chromium opens at most six connections per host name and a stream holds one for good, so a seventh overlay on
   // 127.0.0.1 would hang, along with every other request to the relay. Each page therefore opens its stream on a name
   // of its own, such as chat.localhost, which browsers resolve to this computer. Returns '' for an address that is not

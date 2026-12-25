@@ -48,6 +48,7 @@
     official: { token: appToken, channel: officialChannel, clearToken: clearToken },
     createSubscriberSource: createSubscriberSource,
     connectRelay: connectRelay,
+    clockOffset: clockOffset,
     alertTones: ALERT_TONES,
     createAlertMedia: createAlertMedia,
     rewardHidden: rewardHidden,

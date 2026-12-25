@@ -142,10 +142,15 @@
   }
 
   // The OBS dock (dock.html) can start a new countdown through the relay while the stream runs.
+  // It sends the running one again on every reconnect, which must not replay the title change.
+  let lastFrame = '';
   function restart(ev){
     const d = Number(ev.deadline), total = Number(ev.total);
     if (!Number.isFinite(d) || !Number.isFinite(total) || total < 0) return;
-    deadline = d;
+    deadline = d + K.clockOffset(ev);
+    const frame = JSON.stringify([d, total, ev.title]);
+    if (frame === lastFrame) return;
+    lastFrame = frame;
     baseMs = Math.max(1, total);
     panel.classList.remove('is-done');
     setTitle(typeof ev.title === 'string' && ev.title ? ev.title.slice(0, 60) : defaultTitle());
