@@ -1438,7 +1438,9 @@ function statusOf(port, p, headers) {
 
     // Through the relay: signed alerts update the stats, which reach the pages and GET /stats.
     const rc = mkClock();
-    const r = createRelay(baseOpts({ now: rc.now, broadcasterUserId: '113812015' }));
+    // The throttle is long enough here for a slow machine to send the whole burst within it.
+    const r = createRelay(baseOpts({ now: rc.now, broadcasterUserId: '113812015', statsFrameMs: 1500 }));
+    const statsFrames = () => first.frames.slice(3).filter((x) => x.event === 'stats');
     const { webhookPort: wp, eventsPort: ep } = await r.start();
     const first = openSse(ep);
     await greeted(first);
@@ -1451,8 +1453,8 @@ function statusOf(port, p, headers) {
     await signed('kicks-gifted', 'kicks.gifted', 'sx-kicks');
     await signed('subscription-gifts', 'channel.subscription.gifts', 'sx-gift');
     await signed('channel-followed', 'channel.followed', 'sx-follow');
-    await sleep(500);
-    const sf = first.frames.slice(3).filter((x) => x.event === 'stats');
+    await until(() => statsFrames().length > 0);
+    const sf = statsFrames();
     check('stats: a burst of alerts sends one throttled stats frame', sf.length === 1 && sf[0].data.recent.length === 3, JSON.stringify(sf.map((x) => x.data.recent.length)));
     const g = JSON.parse((await eget(ep, '/stats')).body);
     check('GET /stats returns the snapshot', g.ok === true && g.recent.length === 3 && g.totals.follows === 1 && g.topKicks.length === 1, JSON.stringify(g.totals));
@@ -1462,7 +1464,6 @@ function statusOf(port, p, headers) {
     check('stats: a page connecting later gets the current stats at once', late.frames.map((x) => x.event).join() === GREETING && late.frames[2].data.recent.length === 3);
     late.close();
     await eget(ep, '/test-alert?kind=follow', 'POST');
-    await sleep(500);
     check('stats: a test alert from the studio is not counted', JSON.parse((await eget(ep, '/stats')).body).totals.follows === 1);
     check('POST /stats/reset: GET is refused (405)', (await eget(ep, '/stats/reset')).status === 405);
     check('POST /stats/reset: a foreign origin is refused (403)', (await eget(ep, '/stats/reset', 'POST', { Origin: 'http://evil.example' })).status === 403);
@@ -1470,12 +1471,11 @@ function statusOf(port, p, headers) {
     const rs = await eget(ep, '/stats/reset', 'POST', { Origin: 'null' });
     check('POST /stats/reset from the dock clears the stats', rs.status === 200 && JSON.parse((await eget(ep, '/stats')).body).recent.length === 0, rs.body);
     check('POST /stats/reset: a second request inside the gap gets 429', (await eget(ep, '/stats/reset', 'POST')).status === 429);
-    await sleep(500);
-    const lastFrame = first.frames.filter((x) => x.event === 'stats').pop();
+    await until(() => statsFrames().length > 1);
+    const lastFrame = statsFrames().pop();
     check('stats: the reset reaches the pages as an empty stats frame', lastFrame && lastFrame.data.recent.length === 0 && lastFrame.data.totals.kicks === 0);
     await signed('channel-followed', 'channel.followed', 'sx-follow-2');
     await signed('livestream-status-started', 'livestream.status.updated', 'sx-live');
-    await sleep(500);
     check('stats: the stream going live starts the numbers over', JSON.parse((await eget(ep, '/stats')).body).recent.length === 0);
     first.close();
     r.stop();

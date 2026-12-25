@@ -147,6 +147,7 @@ function createRelay(opts) {
     recordDir: null,           // record mode: redacted copies of verified webhooks go here
     kickLive: false,           // Kick's realtime chat feed (relay/kick-live.js); main() turns it on
     streamCheckMs: STREAM_CHECK_MS,
+    statsFrameMs: STATS_FRAME_MS,
     WebSocketImpl: undefined,
     onConfigChange: () => {},  // after the studio saved settings or credentials
     normalizeEvent,
@@ -293,7 +294,7 @@ function createRelay(opts) {
       statsTimer = null;
       const frame = statsFrame();
       for (const res of Array.from(clients)) writeClient(res, frame);
-    }, STATS_FRAME_MS);
+    }, o.statsFrameMs);
     if (statsTimer.unref) statsTimer.unref();
   }
 
