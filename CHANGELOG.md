@@ -4,6 +4,53 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Security
+
+- Importing a settings file in the studio can no longer point the relay address at another computer. The relay check would have sent the access key there.
+- The relay refuses to start on a network address (`RELAY_HOST`) without `RELAY_PUBLIC_URL`, because its key script would hand the access key to everyone on that network.
+- Recordings (`--record`) also hide what viewers typed for a reward, ban reasons and descriptions.
+- A read error in `AYARLAR.local.js` never quotes the file, so a mistyped credential does not reach the log.
+- The server-mode image runs on Node.js 22.24.0, pinned by its digest.
+
+### Added
+
+- Horizontal chat is previewed and exported to OBS as a 1280 × 80 strip.
+- `AYARLAR.js` lists every public setting.
+- The studio says why a target time, a relay address or custom CSS is not used, and keeps what you typed.
+- The countdown time can be written as `20.30`.
+- A second start of the relay says that one is already running, and the relay program opens its studio.
+- A typing error in `AYARLAR.js` is reported with its line, and saving in the studio repairs the file.
+
+### Changed
+
+- The relay accepts 32 open event streams instead of 20.
+- List and dock titles are no longer forced to capitals, which broke Turkish words.
+- Overlays no longer ask the graphics card for a background blur. OBS draws each overlay on its own, so there was never anything behind it to blur.
+
+### Fixed
+
+- More than six event overlays can be open at once. A browser opens six connections per address, so the seventh overlay and every other request to the relay used to hang; each overlay now has a local address of its own.
+- Overlays that reconnect to the relay show the current state again: paused alerts, announcements, countdown and stream stats.
+- Goal bars no longer celebrate the number they load with, or a lost follower, and `100%` means the goal is reached. "+N this stream" starts at the right number when OBS opens before the relay.
+- An alert stays on screen until its message has been read aloud. The blocked words and hidden rewards match Turkish capitals (KIZ, İSTANBUL).
+- Chat no longer loses a message when the same text is sent twice while the live feed and webhooks are both on. Bans and deletions also reach messages that are not on screen yet.
+- "This stream" numbers start over by themselves without a Kick app, and once per stream. User names such as `constructor` no longer stop the relay from counting.
+- Changing the channel leaves the old chat at once, also after a hand edit of `AYARLAR.js`.
+- Saving a setting no longer restarts a running countdown. Countdowns and sub trains stay right when the relay's clock differs from the computer's.
+- The info panel keeps a new stream title instead of flipping back to the old one, and a hidden info panel or sub train no longer flashes when its source loads.
+- Switching scenes no longer sends extra requests to Kick, and a pause Kick asks for is respected.
+- The relay starts when Kick cannot be reached and looks the channel up later. On a busy PC it no longer mistakes a healthy `AYARLAR.js` for a broken one.
+- Guided setup saves the channel into the shipped `AYARLAR.js` again, and `setup` and `subscribe` use `RELAY_DATA_DIR`.
+- OBS text files are written again after another program held them open.
+- Links from the studio match the preview even when `AYARLAR.js` has been edited, and an edit made while the studio saves stays marked as unsaved.
+- Import accepts the English setting names, and a look link applies only its valid settings.
+- Previews show your own announcements, countdown length and subscriber count.
+- Setup hints are easier to read and use the setting names of the shipped `AYARLAR.js`.
+- In Arabic, `+3`, `×7`, sizes, links and code read in the right order. The two-language mode no longer repeats identical labels.
+- The studio's preview scrolls with the page on short windows and no longer covers the field in focus on narrow ones. Buttons in the studio and the dock keep the keyboard focus, and screen readers hear each field's hint.
+- The dock refuses empty minutes instead of ending the countdown, and its messages stay in view.
+- The info panel and the sub train stop animating while they are hidden.
+
 ## [3.3.0] - 2026-11-12
 
 ### Added
