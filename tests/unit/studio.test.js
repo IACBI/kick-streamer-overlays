@@ -403,6 +403,26 @@ async function testStudio() {
     s.$('sifirlaEvet').click();
     ok(s.$('relayAdresi').value === '' && s.$('relay-uyari').hidden, 'reset clears it');
   });
+
+  await check('studio: a look link applies its valid settings, skips the others and fits its message to the page', async () => {
+    const s = await openStudio();
+    s.set('stil', 'retro');
+    s.set('renk', '#ff4fd8');
+    const apply = (text) => { s.$('lookInput').value = text; s.$('lookApply').click(); return s.$('lookStatus'); };
+    const now = () => [s.field('stil').value, s.field('sekil').value, s.field('renk').value];
+    let said = apply('?theme=bogus&accent=red');
+    ok(/is-err/.test(said.className) && /valid/.test(said.textContent), said.textContent);
+    eq(now(), ['retro', 'pill', '#ff4fd8'], 'nothing changed');
+    said = apply('https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=Neon&accent=red&shape=square');
+    ok(/is-ok/.test(said.className) && !/save/i.test(said.textContent) && /copy/i.test(said.textContent), said.textContent);
+    eq(now(), ['neon', 'square', '#ff4fd8'], 'only the valid ones');
+    ok(/no look settings/.test(apply('?channel=x').textContent), 'no look keys at all');
+
+    const opened = await openStudio({ search: '?accent=red' });
+    ok(/valid/.test(opened.$('lookStatus').textContent), 'said for a link opened in the studio too');
+    const served = await openStudio({ served: 'http://127.0.0.1:8790', route: (c) => (c.url.endsWith('/settings') ? { ok: true, settings: { kanal: 'x' } } : null), search: '?theme=neon' });
+    ok(/save/i.test(served.$('lookStatus').textContent), served.$('lookStatus').textContent);
+  });
 }
 
 module.exports = { testStudio };

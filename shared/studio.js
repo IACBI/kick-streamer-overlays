@@ -593,7 +593,8 @@
     }, 1600);
   }
 
-  // The look keys found in a link's query, under English or Turkish names, normalized; null when there are none.
+  // The look keys found in a link's query, under English or Turkish names, normalized; null when there are none. A value
+  // that normalizing would replace (theme=bogus) is left out, so the current setting stays.
   function lookFrom(search) {
     var raw = K.urlOverrides(search || '');
     var look = {};
@@ -601,13 +602,18 @@
     if (!Object.keys(look).length) return null;
     var n = K.normalize(Object.assign(currentSettings(), look));
     var out = {};
-    LOOK_KEYS.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(look, k)) out[k] = n[k]; });
+    LOOK_KEYS.forEach(function (k) {
+      if (Object.prototype.hasOwnProperty.call(look, k) && String(n[k]).toLowerCase() === look[k].trim().toLowerCase()) out[k] = n[k];
+    });
     return out;
   }
 
+  // Applies what lookFrom found and says how it went. There is something to save only when the relay holds the settings.
   function applyLook(look) {
+    if (!Object.keys(look).length) { say($('lookStatus'), 'err', t('look.invalid')); return; }
     writeBack(Object.assign(readRaw(), look));
     update();
+    say($('lookStatus'), 'ok', t(SELF ? 'look.applied' : 'look.appliedLinks'));
   }
 
   // Shared links open the online studio, the one address everyone can open; the English names keep them readable.
@@ -636,8 +642,7 @@
     var look = lookFrom(q);
     if (!look) { say(box, 'err', t('look.bad')); return; }
     applyLook(look);
-    $('lookInput').value = '';
-    say(box, 'ok', t('look.applied'));
+    if (Object.keys(look).length) $('lookInput').value = '';
   }
 
   // A look link opened in the studio: applied once, then dropped from the address bar so a reload keeps the form.
@@ -645,7 +650,6 @@
     var look = lookFrom(window.location.search);
     if (!look) return;
     applyLook(look);
-    say($('lookStatus'), 'ok', t('look.applied'));
     try { history.replaceState(null, '', window.location.pathname + window.location.hash); } catch (e) { /* file:// may refuse */ }
   }
 
