@@ -64,7 +64,7 @@
     { key: 'yaziTipi', note: 'Font: inter | poppins | nunito | mono' },
     { key: 'dil', note: 'Labels: tr | en | both | es | pt | de | ar  (both = "Takipçi / Follower")' },
     { key: 'animasyon', note: 'Motion: normal | low | off' },
-    { key: 'renk', note: "Accent color (hex). Used by every theme except pastel's fills." },
+    { key: 'renk', note: 'Accent color (hex). aurora, holo, ember, sakura, forest, royal, sunset and frost bring their own fill colors' },
     { key: 'yayinciYazisi', note: 'Label shown next to YOUR name in chat' },
     { key: 'takipciHedefi', note: "Follower goal and fallback count (used when Kick can't be reached)" },
     { key: 'takipciYedek' },
@@ -779,7 +779,7 @@
   async function copyDockLink() {
     var s = currentSettings();
     var url = new URL('dock.html', window.location.href);
-    if (s.dil !== LINK_BASE.dil) url.search = 'dil=' + encodeURIComponent(s.dil);
+    if (!SELF && s.dil !== LINK_BASE.dil) url.search = 'dil=' + encodeURIComponent(s.dil);
     url.hash = '';
     var dockHref = REMOTE ? K.relayUrl(url.href) : url.href;
     try {
@@ -991,25 +991,44 @@
     else if (box.textContent === t('save.dirty')) say(box, '', '');
   }
 
+  // Save stays off until the relay's settings are in the form: the defaults shown before that would replace them.
+  function allowSave(on) {
+    $('relayKaydet').disabled = $('relayKaydetCubuk').disabled = !on;
+  }
+
+  var LOAD_RETRY_MS = 3000;
   async function loadFromRelay() {
-    var firstRun = false;
+    var firstRun = false, loaded = false, unreadable = false;
     try {
       var res = await fetch(K.relayUrl(window.location.origin + '/settings'), { cache: 'no-store' });
       var data = res.ok ? await res.json() : null;
       if (data && data.ok && data.settings && typeof data.settings === 'object') {
+        loaded = true;
+        unreadable = data.unreadable === true;
         var saved = K.normalize(data.settings);
         writeForm(saved);
         // A relay that has no channel yet has never been set up; one that has keeps the label language it runs with.
         // The shipped AYARLAR.js spells the default language out, so the value is compared, not its presence.
-        firstRun = !saved.kanal && saved.dil === K.normalize({}).dil;
+        firstRun = !unreadable && !saved.kanal && saved.dil === K.normalize({}).dil;
       }
-    } catch (e) { /* relay busy or old: the form keeps its defaults */ }
+    } catch (e) { /* relay busy: tried again below */ }
+    if (!loaded) {
+      say($('kaydet-durum'), 'err', t('save.loadFail'));
+      setTimeout(loadFromRelay, LOAD_RETRY_MS);
+      return;
+    }
+    say($('kaydet-durum'), '', '');
+    allowSave(true);
     savedJson = JSON.stringify(currentSettings());
     // After the baseline: the relay does not hold this choice yet, and its links read only what it holds, so it
     // has to show as an unsaved change.
     if (firstRun) firstRunLabels();
     update();
     lookFromAddress();   // after the saved settings, so the look shows as an unsaved change
+    if (unreadable) {
+      say($('kaydet-durum'), 'err', t('save.unreadable'));
+      toast(t('save.unreadable'), true);
+    }
   }
 
   async function saveLocalToRelay() {
@@ -1062,6 +1081,13 @@
 
   var CHECK_MS = 5000;
   var lastChecklist = '';
+  // The webhook address from /health: the quick tunnel's, or in server mode the relay's own. Any other is not shown.
+  function webhookUrl(data, relay) {
+    var url = typeof data.tunnel === 'string' ? data.tunnel : '';
+    var own = data.server === true && url === relay + '/kick/webhook';
+    return own || /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com\/kick\/webhook$/.test(url) ? url : '';
+  }
+
   function checklistItems(data, now) {
     var f = data.features && typeof data.features === 'object' ? data.features : {};
     var items = [];
@@ -1079,7 +1105,7 @@
     }
     var miss = liveState === 'live' ? 'opt' : 'warn';
     items.push(f.subscribers === true ? ['ok', t('chk.app')] : ['warn', t('chk.noApp')]);
-    var tunnel = typeof data.tunnel === 'string' && /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com\/kick\/webhook$/.test(data.tunnel) ? data.tunnel : '';
+    var tunnel = webhookUrl(data, window.location.origin);
     items.push(tunnel ? ['ok', t('chk.tunnel'), tunnel] : [miss, t('chk.noTunnel')]);
     items.push(f.chat === true ? ['ok', t('chk.chat')] : [miss, t('chk.noChat')]);
     items.push(typeof data.lastEventAt === 'number' && isFinite(data.lastEventAt)
@@ -1199,6 +1225,8 @@
 
   // ---- Accent contrast ------------------------------------------------------
 
+  // These themes bring their own fill, so no accent can make the bar hard to see.
+  var OWN_PALETTE = ['aurora', 'holo', 'ember', 'sakura', 'forest', 'royal', 'sunset', 'frost'];
   // Approximate bar surfaces: pastel and paper are light, every other theme sits on a dark surface.
   var LIGHT_SURFACE = { pastel: '#ffffff', paper: '#fbf6ea' };
   var DARK_SURFACE = '#14171f';
@@ -1222,7 +1250,7 @@
     var warn = $('renk-uyari');
     var light = Object.prototype.hasOwnProperty.call(LIGHT_SURFACE, s.stil);
     var ratio = contrast(s.renk, light ? LIGHT_SURFACE[s.stil] : DARK_SURFACE);
-    var bad = light ? ratio < 1.6 : ratio < 3;
+    var bad = OWN_PALETTE.indexOf(s.stil) < 0 && (light ? ratio < 1.6 : ratio < 3);
     warn.hidden = !bad;
     warn.textContent = bad ? t(light ? 'warn.accentLight' : 'warn.accentDark', { theme: labelOf('stil', s.stil), ratio: ratio.toFixed(1) }) : '';
   }
@@ -1266,7 +1294,8 @@
     if (typeof data.lastEventAt === 'number' && isFinite(data.lastEventAt)) out.push(['ok', t('relay.d.events', { ago: ago(now - data.lastEventAt) })]);
     else if (Object.prototype.hasOwnProperty.call(data, 'lastEventAt')) out.push(['warn', t('relay.d.noEvents')]);
     out.push(f.subscribers === true ? ['ok', t('relay.d.subsOk')] : ['warn', t('relay.d.subsNo')]);
-    if (typeof data.tunnel === 'string' && /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com\/kick\/webhook$/.test(data.tunnel)) out.push(['ok', t('relay.d.tunnel', { url: data.tunnel })]);
+    var hook = webhookUrl(data, relayValue());
+    if (hook) out.push(['ok', data.server === true ? t('chk.tunnel') + ' ' + hook : t('relay.d.tunnel', { url: hook })]);
     // The three newest warnings or errors the relay logged, newest first.
     (Array.isArray(data.recentErrors) ? data.recentErrors.slice(-3).reverse() : []).forEach(function (e) {
       if (!e || typeof e.msg !== 'string' || typeof e.at !== 'number') return;
@@ -1328,17 +1357,15 @@
   // ---- Alert sound and test alerts ----------------------------------------------
 
   var TEST_KINDS = ['follow', 'sub', 'gift', 'kicks', 'reward'];
-  var soundTry = { level: -1, media: null, next: 0 };
+  var soundTry = { media: null, next: 0 };
 
   async function trySound() {
     var s = currentSettings();
     var box = $('test-durum');
     if (!s.uyariSes || !s.uyariSesSeviye) { say(box, 'err', t('test.muted')); return; }
-    // One probe of the alerts/ folder per volume, not one per click.
-    if (soundTry.level !== s.uyariSesSeviye) {
-      soundTry.level = s.uyariSesSeviye;
-      soundTry.media = K.createAlertMedia(s, TEST_KINDS);
-    }
+    // One player for the page: browsers allow only a few audio contexts, and the alerts/ folder is looked at once.
+    if (!soundTry.media) soundTry.media = K.createAlertMedia(s, TEST_KINDS, { art: false });
+    soundTry.media.setVolume(s.uyariSesSeviye);
     await soundTry.media.ready;
     var kind = TEST_KINDS[soundTry.next % TEST_KINDS.length];
     soundTry.next += 1;
@@ -1656,6 +1683,10 @@
   fitPreview();
   checkUpdate();
   if (SELF) {
+    allowSave(false);
+  }
+  // Without its key a relay on a public address refuses every request; the page reloads once the key is entered.
+  if (SELF && !(REMOTE && keyMissing)) {
     loadFromRelay();
     refreshChecklist();
     setInterval(refreshChecklist, CHECK_MS);

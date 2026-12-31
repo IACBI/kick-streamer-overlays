@@ -209,6 +209,17 @@ async function testPageRelayFrames() {
     eq(p.$('title').textContent, 'Newer title', 'Kick decides again after the hold');
   });
 
+  await check('info-panel: a panel for another channel does not follow the stream of the relay\'s channel', async () => {
+    for (const [relayChannel, streams] of [['x', 1], ['other', 0], [undefined, 1]]) {
+      const net = fakeNet((c) => (c.url.includes('/health')
+        ? jsonRes({ ok: true, channel: relayChannel, features: { live: true, channel: false } })
+        : jsonRes({ livestream: null })));
+      const p = openPage('info-panel.html', { settings: S(), fetch: net.fetch });
+      await p.clock.advance(100);
+      eq(p.sources.length, streams, 'relay channel ' + relayChannel);
+    }
+  });
+
   await check('info-panel: the peak tag leaves its corner to the status note and comes back with the data', async () => {
     let up = true;
     const net = fakeNet(() => (up ? jsonRes({ livestream: { is_live: true, viewer_count: 5, start_time: '2026-10-01 10:00:00' } }) : { status: 500, body: {} }));
@@ -388,6 +399,19 @@ async function testDock() {
     p.$('cd-start').click();
     await p.clock.advance(50);
     eq(sent, ['/overlay?target=countdown&minutes=0&title='], 'sent');
+  });
+
+  await check('dock: a status check does not free a button whose request still runs', async () => {
+    let answer;
+    const { p } = await dock(() => new Promise((resolve) => { answer = () => resolve({ status: 200, body: { ok: true, clients: 1 } }); }));
+    p.$('skip').click();
+    await p.clock.advance(1000);
+    p.$('replay').click();
+    const first = answer;
+    ok(p.$('skip').disabled && p.$('replay').disabled, 'both are off');
+    first();
+    await p.clock.advance(50);
+    ok(p.$('skip').disabled && !p.$('replay').disabled, 'only the answered one is free after the check that follows');
   });
 
   await check('dock: the reset button looks armed only while it waits for the second press', async () => {

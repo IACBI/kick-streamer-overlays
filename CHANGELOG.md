@@ -4,6 +4,43 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- Five themes, 18 in all: `sakura` (plum and rose), `forest` (moss and old gold), `royal` (ink violet with gold lines), `sunset` (violet to amber) and `frost` (a cool light look). Each has its own palette on every overlay.
+
+### Changed
+
+- Goal bars: an even fill lit from above, with a crisp edge at the value. The dark band through the middle is gone.
+- Alerts arrive in order: the card, then its icon, then the lines one after another. In the pill shape the card has a smaller radius, so the text no longer runs into the curve.
+- Recent events: the icons sit on a quiet tint instead of five solid accent discs.
+- Info panel: the peak viewers and stream title tags use the panel's colours, so the live viewer count is what you see first.
+- Calmer loops: the live dot, the Ember tip, the Aurora sweep, the Holo drift and the info panel's eye move more slowly, and the flash at a new follower or a reached goal is softer.
+- Studio: the look settings fit in fewer rows, the gap above the themes is gone, and the preview tabs line up with their title. The accent warning no longer shows for themes that bring their own fill.
+- Dock: inputs in one row line up when a label wraps, and section titles are larger.
+
+### Fixed
+
+- Studio opened from the relay: Save stays off until your saved settings are in the form. When the relay was slow to answer, saving early replaced them with the defaults.
+- A typing error in a hand-edited `AYARLAR.js` is announced in the studio, and the broken file is kept as `AYARLAR.broken.js`. Before, the studio showed the defaults as if they were yours, and two saves removed the old settings for good.
+- After a change of channel, the old channel's followers, gifts, Kicks and last alert no longer stay on stream.
+- When Kick reports the start of a stream late, every event since the start is counted, not only the 20 most recent ones. Resetting the numbers from the dock right after going live no longer loses what comes in next.
+- When Kick asks the relay to wait, it waits for the whole time (up to 15 minutes), for subscriber counts too.
+- New Kick app credentials take effect at once, even while a request with the old ones is still running, and "Connect chat and alerts" recovers when Kick has revoked the token.
+- An info panel for another channel no longer shows the stream status of the relay's channel.
+- A setting saved in the moment an overlay was loading reaches that overlay as well.
+- Announcement bar: with animations low or off, a word longer than the bar, such as a link, is shown in full, page by page, and long lines keep one text size instead of shrinking after they appear.
+- On Windows the relay no longer takes a `cloudflared.cmd` for an installed cloudflared, which it could not start.
+- Server mode: the studio shows the relay's own webhook address instead of asking for a tunnel, and waits for the access key before it asks the relay for anything.
+- Dock: a button stays off until its request has ended, and a hidden dock no longer asks the relay for its status. A dock link copied from the relay's studio follows the saved language.
+- A relay address on `[::1]` is accepted, as the documentation says.
+- Info panel: with low motion, the viewer count changes at once.
+- Horizontal chat in Arabic: older messages slide away from the new one instead of jumping over it.
+
+### Security
+
+- The overlay port drops a request that takes longer than 10 seconds to arrive, as the webhook port already did.
+- The local servers of the two QA tools serve only the files the relay itself would serve, so a page open in a browser could not read the private settings files while they run.
+
 ## [3.3.2] - 2026-12-25
 
 ### Changed

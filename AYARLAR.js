@@ -13,7 +13,7 @@ window.KICK_OVERLAY_AYARLAR = {
   channel: "",
 
   // Theme: glass | vivid | soft | cinema | neon | minimal | pastel | terminal |
-  //        aurora | holo | ember | paper | retro
+  //        aurora | holo | ember | paper | retro | sakura | forest | royal | sunset | frost
   theme: "glass",
 
   // Corner shape: pill | rounded | square
@@ -28,7 +28,7 @@ window.KICK_OVERLAY_AYARLAR = {
   // Motion: normal | low | off
   motion: "normal",
 
-  // Accent color (hex). Used by every theme except pastel's fills.
+  // Accent color (hex). aurora, holo, ember, sakura, forest, royal, sunset and frost bring their own fill colors
   accent: "#53fc18",
 
   // Custom CSS for every overlay, up to 2000 characters. url(), @import, @font-face, image-set and backslashes are not accepted

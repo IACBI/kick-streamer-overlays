@@ -1,5 +1,5 @@
   var ENUMS = {
-    stil: ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro'],
+    stil: ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro', 'sakura', 'forest', 'royal', 'sunset', 'frost'],
     sekil: ['pill', 'rounded', 'square'],
     yaziTipi: ['inter', 'poppins', 'nunito', 'mono'],
     dil: ['tr', 'en', 'both', 'es', 'pt', 'de', 'ar'],
@@ -91,7 +91,7 @@
   var HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
   // https anywhere, or plain http only for loopback (local mock servers and tests).
   var CLOCK_RE = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/;
-  var URL_RE = /^(https:\/\/\S+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/i;
+  var URL_RE = /^(https:\/\/\S+|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/\S*)?)$/i;
 
   function asStr(v, d, max) {
     if (typeof v !== 'string') return d;
@@ -258,7 +258,8 @@
   function watchSettings(base) {
     if (watching || typeof setInterval !== 'function' || !global.location || typeof global.location.reload !== 'function') return;
     watching = true;
-    var rev = null, busy = false;
+    // The relay adds the revision to the AYARLAR.js it serves; one that does not is asked for it.
+    var rev = typeof global.KICK_SETTINGS_REV === 'number' ? global.KICK_SETTINGS_REV : null, busy = false;
     function ask() {
       if (busy || (rev !== null && global.document && global.document.hidden)) return;
       busy = true;
@@ -272,7 +273,7 @@
         }
       });
     }
-    // The first answer is what this page loaded with, so it is asked for at once: a save a moment later still counts.
+    // Asked at once: without the number above, the first answer is taken for what this page loaded with.
     ask();
     setInterval(ask, SETTINGS_POLL_MS);
   }

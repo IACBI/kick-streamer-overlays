@@ -33,9 +33,10 @@ function createKickApi(opts) {
   const creds = () => (typeof o.credentials === 'function' ? o.credentials() : o.credentials) || null;
   let cached = null;         // { value, expiresAt }
   let pending = null;
+  let era = 0;               // goes up when the token is dropped, so an answer asked for before that is not cached
 
   async function requestToken() {
-    const c = creds();
+    const c = creds(), asked = era;
     if (!c) return { ok: false, error: 'no-credentials' };
     let res;
     try {
@@ -51,18 +52,21 @@ function createKickApi(opts) {
     if (!body || typeof body.access_token !== 'string') return { ok: false, error: 'upstream' };
     // expires_in is seconds per RFC 6749; fall back to 10 min if it is missing.
     const ttl = Number(body.expires_in) > 0 ? Number(body.expires_in) : 600;
-    cached = { value: body.access_token, expiresAt: o.now() + Math.max(ttl - 60, 1) * 1000 };
-    return { ok: true, token: cached.value };
+    if (asked === era) cached = { value: body.access_token, expiresAt: o.now() + Math.max(ttl - 60, 1) * 1000 };
+    return { ok: true, token: body.access_token };
   }
 
   function token() {
     if (!creds()) return Promise.resolve({ ok: false, error: 'no-credentials' });
     if (cached && o.now() < cached.expiresAt) return Promise.resolve({ ok: true, token: cached.value });
-    if (!pending) pending = requestToken().finally(() => { pending = null; });
+    if (!pending) {
+      const p = requestToken().finally(() => { if (pending === p) pending = null; });
+      pending = p;
+    }
     return pending;
   }
 
-  function clearToken() { cached = null; }
+  function clearToken() { cached = null; pending = null; era += 1; }
 
   // GET /public/v1/channels?slug=... -> { ok:true, data:<raw JSON body> }
   async function channels(slug) {

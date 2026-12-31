@@ -1,12 +1,12 @@
 # Theme gallery
 
-Thirteen themes, ten ready-made looks, and links that carry a look from one streamer to another. Every link below opens the online studio with that look applied, so you can try it on every overlay before you change anything in OBS.
+Eighteen themes, ten ready-made looks, and links that carry a look from one streamer to another. Every link below opens the online studio with that look applied, so you can try it on every overlay before you change anything in OBS.
 
-![All thirteen themes on the combined bar](../screenshots/gallery.png)
+![All eighteen themes on the combined bar](../screenshots/gallery.png)
 
 ## Themes
 
-A theme sets the surface: background, borders, glow and texture. Your accent color, shape and font sit on top of it.
+A theme sets the surface: background, borders, glow and texture. Your accent color, shape and font sit on top of it. `aurora`, `holo`, `ember`, `sakura`, `forest`, `royal`, `sunset` and `frost` have a fill of their own, so the accent changes little there.
 
 | Theme | Look | Try it |
 | --- | --- | --- |
@@ -23,6 +23,11 @@ A theme sets the surface: background, borders, glow and texture. Your accent col
 | `ember` | Warm reds and oranges with a glow. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=ember) |
 | `paper` | Light paper cards with dark text. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=paper) |
 | `retro` | Pixel-style frames and dotted fills. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=retro) |
+| `sakura` | A plum night with a rose fill. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=sakura) |
+| `forest` | Deep moss and cream; the fill turns to old gold at its tip. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=forest) |
+| `royal` | Ink violet with fine gold lines. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=royal) |
+| `sunset` | Dusk violet through coral to amber. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=sunset) |
+| `frost` | A cool light look: slate text on ice. | [Open in the studio](https://iacbi.github.io/kick-streamer-overlays/studio.html?theme=frost) |
 
 ## Quick looks
 

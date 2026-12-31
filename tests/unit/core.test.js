@@ -179,6 +179,9 @@ async function testReadSettings() {
     eq(on.art('follow'), null, 'no art without a file');
     // The test sandbox has no Web Audio, so the tone path reports it could not play.
     eq(on.play('follow'), 'blocked', 'no Web Audio');
+    on.setVolume(0);
+    on.setVolume(40);
+    eq(on.play('follow'), 'blocked', 'the volume can change without a new player');
     eq(Object.keys(K.alertTones).sort(), ['follow', 'gift', 'kicks', 'reward', 'sub'], 'one tone per alert kind');
   });
 

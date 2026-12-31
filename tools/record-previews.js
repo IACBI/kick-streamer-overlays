@@ -20,7 +20,7 @@ const { pathToFileURL } = require('url');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'screenshots');
 const BASE_PORT = 9333 + Math.floor(Math.random() * 400) * 4;   // random, so a stale Chrome cannot be picked up
-const THEMES = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro'];
+const THEMES = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro', 'sakura', 'forest', 'royal', 'sunset', 'frost'];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fileUrl = (name, query) => pathToFileURL(path.join(ROOT, name)).href + (query || '');
@@ -88,11 +88,11 @@ const SCENES = {
     w: 800, h: 120, seconds: 10, colors: 96,
     html: `<iframe width="760" height="80" style="left:20px;top:20px" src="${fileUrl('ticker.html', '?onizleme=1&stil=neon&duyuruSn=3')}"></iframe>`
   },
-  // Every theme side by side, for docs/themes.md: the combined bar at half size, four to a row.
+  // Every theme side by side, for docs/themes.md: the combined bar at half size, three to a row.
   gallery: {
-    w: 1160, h: 520, seconds: 5, still: true,
+    w: 875, h: 770, seconds: 5, still: true,
     html: THEMES.map((t, i) => {
-      const x = 20 + (i % 4) * 285, y = 14 + Math.floor(i / 4) * 125;
+      const x = 20 + (i % 3) * 285, y = 14 + Math.floor(i / 3) * 125;
       return `<div class="cap" style="left:${x}px;right:auto;width:260px;top:${y}px;text-align:left"><b>${t}</b></div>`
         + `<iframe width="520" height="180" style="left:${x}px;top:${y + 24}px;transform:scale(.5)" src="${fileUrl('combined-bar.html', '?onizleme=1&animasyon=off&stil=' + t)}"></iframe>`;
     }).join('')
@@ -109,7 +109,7 @@ const SCENES = {
     html: `<iframe width="520" height="180" style="left:60px;top:60px;transform:scale(1.2)" src="${fileUrl('combined-bar.html', '?onizleme=1&stil=aurora')}"></iframe>
       <iframe width="520" height="190" style="left:60px;top:330px;transform:scale(1.2)" src="${fileUrl('countdown.html', '?onizleme=1&stil=holo')}"></iframe>
       <iframe width="460" height="760" style="left:740px;top:-120px;transform:scale(.95)" src="${fileUrl('chat.html', '?onizleme=1&stil=glass')}"></iframe>
-      <div style="position:absolute;left:740px;top:70px;color:#fff"><div style="font-size:46px;font-weight:900;line-height:1.05;letter-spacing:-1px">Kick Streamer<br><span style="color:#53fc18">Overlay Pack</span></div><div style="margin-top:14px;font-size:17px;color:#9ca3af;font-weight:600">13 themes · goal bars · chat · countdown · ticker · studio</div></div>
+      <div style="position:absolute;left:740px;top:70px;color:#fff"><div style="font-size:46px;font-weight:900;line-height:1.05;letter-spacing:-1px">Kick Streamer<br><span style="color:#53fc18">Overlay Pack</span></div><div style="margin-top:14px;font-size:17px;color:#9ca3af;font-weight:600">${THEMES.length} themes · goal bars · chat · countdown · ticker · studio</div></div>
       <iframe width="300" height="80" style="left:740px;top:230px" src="${fileUrl('info-panel.html', '?onizleme=1&stil=glass')}"></iframe>
       <iframe width="760" height="80" style="left:40px;top:560px;transform:scale(.9)" src="${fileUrl('ticker.html', '?onizleme=1&stil=ember')}"></iframe>`
   }
@@ -149,8 +149,8 @@ async function record(name, scene, chromePath, tmp, port) {
     });
 
     await send('Page.enable');
-    // The studio remembers its language; seed it so the image does not depend on the machine's locale.
-    if (scene.lang) await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kickOverlayStudio.arayuz', JSON.stringify({ lang: '${scene.lang}' })); } catch (e) {}` });
+    // The studio remembers its language; seed it, and the browser language the labels follow, so the image does not depend on the machine's locale.
+    if (scene.lang) await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kickOverlayStudio.arayuz', JSON.stringify({ lang: '${scene.lang}' })); } catch (e) {} Object.defineProperty(navigator, 'languages', { get: () => ['${scene.lang}'] });` });
     if (scene.scheme) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scene.scheme }] });
     await send('Emulation.setDeviceMetricsOverride', { width: scene.w, height: scene.h, deviceScaleFactor: 1, mobile: false });
     // Warm the font cache first, then load the stage again and record from its start.
@@ -209,6 +209,7 @@ async function record(name, scene, chromePath, tmp, port) {
       console.log('ok');
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // Windows keeps the profile's files locked for a moment after Chrome has gone.
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 })().catch((e) => { console.error(e.message); process.exit(1); });

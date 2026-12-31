@@ -38,6 +38,7 @@ const LOOPBACK_NAME = /^(?:127\.0\.0\.1|localhost|\[::1\])$/i;
 const PUBLIC_FILE = 'AYARLAR.js';
 const LOCAL_FILE = 'AYARLAR.local.js';
 const BACKUP_FILE = 'AYARLAR.backup.js';
+const BROKEN_FILE = 'AYARLAR.broken.js';
 
 // Same headers on every page: no sniffing, and no other site may frame the dock or the studio.
 const PUBLIC_KEY_SCRIPT = `// Served by a relay on a public address. The key is not in this file: the page's link or this browser has it.
@@ -181,8 +182,11 @@ function createSite(o) {
       return true;
     }
     if (pathname === '/' + PUBLIC_FILE) {
+      // The revision goes along (taken before the file is read), so a page notices a save made while it was loading.
+      const rev = settingsRev();
       let text;
       try { text = fs.readFileSync(publicFile(), 'utf8'); } catch (e) { text = 'window.KICK_OVERLAY_AYARLAR = window.KICK_OVERLAY_AYARLAR || {};\n'; }
+      text += `\nwindow.KICK_SETTINGS_REV = ${rev};\n`;
       sendText(req, res, 200, 'text/javascript; charset=utf-8', text);
       return true;
     }
@@ -202,7 +206,8 @@ function createSite(o) {
 
   /**
    * Saves the public settings to AYARLAR.js. Values are normalized by kick-core, and only those that differ from
-   * the defaults are written, as plain data. The previous file is kept as AYARLAR.backup.js.
+   * the defaults are written, as plain data. The previous file is kept as AYARLAR.backup.js, and one that could not be
+   * read also as AYARLAR.broken.js.
    * @param {any} raw
    */
   function writePublic(raw) {
@@ -216,8 +221,8 @@ function createSite(o) {
     keys.forEach((k) => { if (Object.hasOwn(raw, k)) known[k] = raw[k]; });
     // The addresses are not the studio's to set (a page served here already talks to this relay), so they are kept from
     // the old file. One with a syntax error counts as empty: saving is how the studio repairs it.
-    let before = {};
-    try { before = readPublic(); } catch (e) { /* kept as the backup file */ }
+    let before = {}, broken = false;
+    try { before = readPublic(); } catch (e) { broken = true; }
     const s = core.normalize(known), d = core.normalize({});
     // Written with the English names, which every reader accepts; the Turkish ones still work in hand-written files.
     const en = {};
@@ -233,6 +238,8 @@ function createSite(o) {
       + 'window.KICK_OVERLAY_AYARLAR = ' + JSON.stringify(out, null, 2) + ';\n';
     try {
       if (fs.existsSync(publicFile())) fs.copyFileSync(publicFile(), path.join(o.configRoot, BACKUP_FILE));
+      // The next save replaces the backup, and the settings in a file with a typing error are worth more than that.
+      if (broken) fs.copyFileSync(publicFile(), path.join(o.configRoot, BROKEN_FILE));
       writeAtomic(publicFile(), text);
     } catch (e) { return { ok: false, error: 'write failed' }; }
     return { ok: true, rev: settingsRev(), channel: s.kanal || '' };

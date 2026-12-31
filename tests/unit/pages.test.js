@@ -14,7 +14,7 @@ async function testThemesAndPages() {
   const SELECTOR_PREFIX = { stil: 'theme-', sekil: 'shape-', yaziTipi: 'font-', animasyon: 'motion-' };
 
   await check('enum lists match the documented values', () => {
-    eq(K.enums('stil'), ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro'], 'stil');
+    eq(K.enums('stil'), ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro', 'sakura', 'forest', 'royal', 'sunset', 'frost'], 'stil');
     eq(K.enums('sekil'), ['pill', 'rounded', 'square'], 'sekil');
     eq(K.enums('yaziTipi'), ['inter', 'poppins', 'nunito', 'mono'], 'yaziTipi');
     eq(K.enums('dil'), ['tr', 'en', 'both', 'es', 'pt', 'de', 'ar'], 'dil');

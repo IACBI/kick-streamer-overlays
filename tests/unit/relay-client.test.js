@@ -700,6 +700,18 @@ async function testConnectRelayReconnect() {
     eq(reloads, 1, 'a new revision reloads the page');
   });
 
+  await check('a save made between AYARLAR.js and the first revision answer reloads the page', async () => {
+    let reloads = 0;
+    const location = { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:9123', search: '', reload() { reloads += 1; } };
+    const { K, ctx } = loadCore({ location, setInterval: () => 1,
+      fetch: async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ok: true, rev: 6 }) }) });
+    ctx.KICK_RELAY_SELF = true;
+    ctx.KICK_SETTINGS_REV = 5;
+    K.readSettings();
+    await new Promise((r) => setTimeout(r, 0));
+    eq(reloads, 1, 'the served file was revision 5');
+  });
+
   await check('a relay-served page keeps an address set in AYARLAR.js, and preview pages never watch', async () => {
     const ticks = [];
     const mk = (search, ayarlar) => {

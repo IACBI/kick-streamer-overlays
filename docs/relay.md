@@ -8,7 +8,7 @@ To run the relay on an always-on server instead of the streaming PC, see [server
 
 The relay also serves the pack itself on its local port. Open `http://127.0.0.1:8790/` (the relay executable opens it for you; with Node.js add `--open`, and set `RELAY_OPEN=0` to turn it off).
 
-- **One link per overlay, for good.** Links such as `http://127.0.0.1:8790/chat.html` carry no settings. The studio's **Save and apply to OBS** writes them to `AYARLAR.js` (the previous file is kept as `AYARLAR.backup.js`), and every overlay served by the relay reloads within a few seconds. A hand edit of `AYARLAR.js` is picked up the same way, and the relay moves to the new channel if you changed it. If the file has a typing error, the relay says so in its log and stays on the old channel; saving in the studio repairs the file.
+- **One link per overlay, for good.** Links such as `http://127.0.0.1:8790/chat.html` carry no settings. The studio's **Save and apply to OBS** writes them to `AYARLAR.js` (the previous file is kept as `AYARLAR.backup.js`), and every overlay served by the relay reloads within a few seconds. A hand edit of `AYARLAR.js` is picked up the same way, and the relay moves to the new channel if you changed it. If the file has a typing error, the relay says so in its log and stays on the old channel; the studio says so too, and saving there repairs the file (the old one is kept as `AYARLAR.broken.js`).
 - **Kick app from the browser.** In the studio's Kick app step, **Save in the relay** writes the client ID and secret to `AYARLAR.local.js`. The relay uses them at once; pages never receive them.
 - **Kick events from the browser.** **Connect chat and alerts** creates the missing webhook subscriptions, the same as `node relay/subscribe.js` (step 6 below), and tells the relay your broadcaster ID.
 - **Live features checklist.** The Kick app step lists what is set up and what is missing (channel, Kick app, tunnel with its Webhook URL and a copy button, channel ID, last event from Kick), and updates every few seconds.
@@ -87,7 +87,7 @@ The relay is one small Node.js program with no packages. It has two listeners, b
 | `POST /overlay?target=countdown&minutes=N&title=TEXT` | The dock's countdown: starts a new countdown of 0–720 minutes on every connected `countdown.html`. The title is optional (up to 60 characters). A page that connects before it ends gets it too. |
 | `POST /overlay?target=ticker&lines=A\|B` | The dock's announcement lines for every connected `ticker.html`, separated by `\|` (up to 12 lines, 400 characters in all). `reset=1` instead of `lines` goes back to the page's own `announcements` setting. Same limit as `/control`. |
 | `GET /stats` | This stream's numbers: totals, the last 20 events, the top 10 gifters and Kicks senders. Test alerts and replays are not counted. |
-| `POST /stats/reset` | Starts the numbers over (the dock's **Reset stream stats**). They also start over once when a new stream starts, seen in a webhook or in the public channel data. Same limit as `/control`. |
+| `POST /stats/reset` | Starts the numbers over (the dock's **Reset stream stats**). They also start over once when a new stream starts, seen in a webhook or in the public channel data, and when you change the channel. Same limit as `/control`. |
 | `GET /settings` | The settings saved in `AYARLAR.js`, the file's revision, and whether Kick app credentials exist. |
 | `POST /settings` | Saves `{"settings": {...}}` to `AYARLAR.js`. Unknown keys are dropped. The old file is kept as `AYARLAR.backup.js`. |
 | `GET /settings/rev` | A number that changes when `AYARLAR.js` does. The overlays ask for it and reload when it changes. |
@@ -98,7 +98,7 @@ The relay is one small Node.js program with no packages. It has two listeners, b
 
 Every request must carry the access key from `AYARLAR.relay.js` as a `key` query parameter, for example `/health?key=…`. The relay writes that file next to the overlays on its first start, and the overlays read it from there. Without a valid key the relay answers `401`. The file is git-ignored, so do not share it. `POST /settings`, `/credentials` and `/subscribe` also need an `Origin` header and a JSON body, and saves are limited to one every 0.5 seconds.
 
-When Kick limits the relay, it answers `429` with `Retry-After`. Without credentials `/subscribers` answers `503`, and a rejected login answers `401`.
+When Kick limits the relay, it answers `429` with `Retry-After` and does not ask Kick again until that time is up (15 minutes at most). Without credentials `/subscribers` answers `503`, and a rejected login answers `401`.
 
 ### Event stream
 

@@ -28,6 +28,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
+const { resolveStatic } = require('../relay/site.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
@@ -45,7 +46,7 @@ const ONLY = list(argOf('--only', null));
 const GATE = flag('--gate');
 if (GATE && !MEASURE) { console.error('--gate needs the contrast data; drop --no-measure'); process.exit(2); }
 
-const THEMES_ALL = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro'];
+const THEMES_ALL = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro', 'sakura', 'forest', 'royal', 'sunset', 'frost'];
 const ACCENTS_ALL = [['#53fc18', 'green'], ['#ffd400', 'yellow'], ['#7c3aed', 'violet'], ['#e11d48', 'red']];
 const BGS_ALL = { light: '#f2f2f2', dark: '#101014', busy: 'busy' };
 const THEMES = list(argOf('--themes', null)) || THEMES_ALL;
@@ -502,22 +503,22 @@ window.__total=${g.cells.length};
 // ---- local static server ------------------------------------------------------------------------------
 
 const PAGES = new Map();
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 function startServer() {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    let p = decodeURIComponent(u.pathname);
+    const p = u.pathname;
     if (p.startsWith('/__qa/')) {
       const html = PAGES.get(p.slice(6));
       if (!html) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(html);
     }
-    // The git-ignored credentials file is never served; the overlays treat its absence as normal.
-    const file = path.join(ROOT, path.normalize(p));
-    if (!file.startsWith(ROOT) || /AYARLAR\.local\.js$/.test(file) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-    fs.createReadStream(file).pipe(res);
+    // The relay's own allowlist plus the public settings file: the private AYARLAR files are never served, and the
+    // overlays treat their absence as normal.
+    const hit = p === '/AYARLAR.js' ? { file: path.join(ROOT, 'AYARLAR.js'), type: 'text/javascript; charset=utf-8' } : resolveStatic(ROOT, p);
+    if (!hit || !fs.existsSync(hit.file) || !fs.statSync(hit.file).isFile()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': hit.type, 'Cache-Control': 'no-store' });
+    fs.createReadStream(hit.file).pipe(res);
   });
   return new Promise((r) => server.listen(0, '127.0.0.1', () => r(server)));
 }

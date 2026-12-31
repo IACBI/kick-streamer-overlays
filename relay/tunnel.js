@@ -144,10 +144,11 @@ function cloudflaredFound(env, opts) {
   const o = Object.assign({ platform: process.platform, exists: fs.existsSync, delimiter: path.delimiter }, opts || {});
   const p = cloudflaredPath(env, o);
   if (p !== 'cloudflared') return o.exists(p);
-  const names = o.platform === 'win32' ? ['cloudflared.exe', 'cloudflared.cmd'] : ['cloudflared'];
+  // Only the .exe: the tunnel is started without a shell, which cannot run a .cmd wrapper.
+  const name = o.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
   const join = o.platform === 'win32' ? path.win32.join : path.posix.join;
   return String(env.PATH || env.Path || '').split(o.delimiter).filter(Boolean)
-    .some((dir) => names.some((n) => o.exists(join(dir, n))));
+    .some((dir) => o.exists(join(dir, name)));
 }
 
 module.exports = { startTunnel, tunnelUrlOf, cloudflaredPath, cloudflaredFound };

@@ -93,6 +93,7 @@ async function testSettingsV23() {
     eq(loadCore({ ayarlar: { relayAdresi: 'http://127.0.0.1:9000/' } }).K.readSettings().relayAdresi, 'http://127.0.0.1:9000', 'AYARLAR.js');
     eq(loadCore({ ayarlar: { relayAdresi: 'http://127.0.0.1:9000' }, yerel: { relayAdresi: 'http://localhost:9100' } })
       .K.readSettings().relayAdresi, 'http://localhost:9100', 'local wins');
+    eq(loadCore({ ayarlar: { relayAdresi: 'http://[::1]:8790' } }).K.readSettings().relayAdresi, 'http://[::1]:8790', 'IPv6 loopback');
     eq(loadCore({ ayarlar: { relayAdresi: 'http://evil.example.com:8790' } }).K.readSettings().relayAdresi, RELAY, 'plain http to a non-loopback host is rejected');
   });
 }

@@ -31,7 +31,10 @@ You can expect an answer within a few days.
   - **Pages.** It serves the pack's top-level pages and the `shared/`, `alerts/`, `badges/` and `branding/` folders,
     by file type, without a key; every other path, dot files and anything outside the folder are refused. Pages carry
     `X-Content-Type-Options: nosniff` and `frame-ancestors 'self'`. The key script `AYARLAR.relay.js` is generated for
-    the relay's own pages only (`Sec-Fetch-Site: same-origin` or `none`, or a loopback referer for clients without it).
+    the relay's own pages only: every current browser says where a request comes from in `Sec-Fetch-Site`, and only
+    `same-origin` and `none` are accepted. For a client that does not send that header, a referer from another host is
+    refused. A browser too old to send it (before Chrome 76, Firefox 90 or Safari 16.4) is not protected if it also
+    hides the referer.
   - **API.** `/health`, `/events`, `/channel`, `/subscribers`, `/stats` and `/settings/rev` are `GET`; `/test-alert`,
     `/control`, `/overlay`, `/stats/reset`, `/credentials` and `/subscribe` are `POST`; `/settings` is both.
     Saving (`/settings`, `/credentials`) and `/subscribe` also need an `Origin` header and a JSON body, are rate

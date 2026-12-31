@@ -139,11 +139,13 @@
     return name ? name + ': ' + msg : msg;
   }
 
-  // Sound and art for the alert overlay. `kinds` are the alert kinds in use; base is the folder the files live in.
+  // Sound and art for the alert overlay. `kinds` are the alert kinds in use; opts.art false looks for sounds only.
   // play(kind) returns what it did: 'off', 'file', 'tone' or 'blocked' (no Web Audio, or the page may not play sound).
-  function createAlertMedia(s, kinds, base) {
-    base = base || 'alerts/';
-    var volume = Math.max(0, Math.min(100, Number(s.uyariSesSeviye) || 0)) / 100;
+  function createAlertMedia(s, kinds, opts) {
+    var base = 'alerts/', withArt = !opts || opts.art !== false;
+    var volume = 0;
+    function setVolume(percent) { volume = Math.max(0, Math.min(100, Number(percent) || 0)) / 100; }
+    setVolume(s.uyariSesSeviye);
     var soundOn = s.uyariSes === true && volume > 0;
     var sounds = {}, art = {};
     var ctx = null, playing = null;
@@ -160,7 +162,7 @@
     var ready = Promise.all((kinds || []).filter(function (k) { return Object.prototype.hasOwnProperty.call(ALERT_TONES, k); }).map(function (k) {
       return Promise.all([
         soundOn ? first(k, ALERT_SOUND_EXT, function () { return 'audio'; }) : null,
-        first(k, ALERT_ART_EXT, function (ext) { return ext === 'webm' ? 'video' : 'image'; })
+        withArt ? first(k, ALERT_ART_EXT, function (ext) { return ext === 'webm' ? 'video' : 'image'; }) : null
       ]).then(function (r) { sounds[k] = r[0]; art[k] = r[1]; });
     }));
 
@@ -209,6 +211,7 @@
     return {
       ready: ready,
       play: play,
+      setVolume: setVolume,
       art: function (kind) { return art[kind] || null; }
     };
   }

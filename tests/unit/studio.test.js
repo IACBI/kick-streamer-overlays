@@ -168,7 +168,7 @@ async function openStudio(opts = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  const relayKey = opts.served ? 'window.KICK_RELAY_SELF = true;' : 'window.KICK_RELAY_KEY = "' + 'k'.repeat(32) + '";';
+  const relayKey = opts.served ? 'window.KICK_RELAY_SELF = true;' + (opts.key ? `window.KICK_RELAY_KEY = "${opts.key}";` : '') : 'window.KICK_RELAY_KEY = "' + 'k'.repeat(32) + '";';
   for (const script of doc.querySelectorAll('script')) {
     const src = script.src;
     let code;
@@ -305,6 +305,46 @@ async function testStudio() {
     await flush();
     ok(!dirty(), 'the second save clears it');
     eq(s.$('kaydet-durum').textContent, s.$('toast').textContent, 'the saved message stays');
+  });
+
+  await check('studio on the relay: nothing can be saved before the saved settings are in the form', async () => {
+    let up = false;
+    const s = await openStudio({
+      served: 'http://127.0.0.1:8790',
+      route: (c) => (c.method === 'POST' ? { ok: true } : up && c.url.endsWith('/settings') ? { ok: true, settings: { kanal: 'someone' } } : null)
+    });
+    const posts = () => s.calls.filter((c) => c.method === 'POST').length;
+    ok(s.$('relayKaydet').disabled && s.$('relayKaydetCubuk').disabled, 'both save buttons are off');
+    ok(/could not be read/.test(s.$('kaydet-durum').textContent), s.$('kaydet-durum').textContent);
+    s.$('relayKaydet').click();
+    eq(posts(), 0, 'the defaults are not sent');
+    up = true;
+    await s.clock.advance(3000);
+    await flush();
+    eq([s.field('kanal').value, s.$('relayKaydet').disabled, s.$('kaydet-durum').textContent], ['someone', false, ''], 'loaded on the next try');
+  });
+
+  await check('studio on the relay: a settings file with a typing error is announced, not shown as saved defaults', async () => {
+    const s = await openStudio({
+      served: 'http://127.0.0.1:8790',
+      route: (c) => (c.url.endsWith('/settings') ? { ok: true, settings: {}, unreadable: true } : null)
+    });
+    ok(/typing error/.test(s.$('kaydet-durum').textContent) && /AYARLAR\.broken\.js/.test(s.$('toast').textContent), s.$('kaydet-durum').textContent);
+    ok(s.$('kaydetCubuk').hidden, 'nothing is marked as an edit');
+  });
+
+  await check('studio on a public relay: the webhook address is the relay\'s own, and no other one is shown', async () => {
+    for (const [tunnel, shown] of [['https://relay.example/kick/webhook', true], ['https://evil.example/kick/webhook', false]]) {
+      const s = await openStudio({
+        served: 'https://relay.example', key: 'k'.repeat(40),
+        route: (c) => (c.url.includes('/health') ? { ok: true, server: true, tunnel, channel: 'someone', features: { subscribers: true, chat: true } }
+          : c.url.includes('/settings') ? { ok: true, settings: { kanal: 'someone' } } : null)
+      });
+      await flush();
+      eq(s.doc.querySelector('body').textContent.includes(tunnel), shown, tunnel);
+    }
+    const locked = await openStudio({ served: 'https://relay.example', key: '' });
+    eq(locked.calls.filter((c) => c.url.startsWith('https://relay.example')).length, 0, 'nothing is asked without the key');
   });
 
   await check('AYARLAR.js lists every public setting, each at its default', () => {

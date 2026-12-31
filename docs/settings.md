@@ -5,12 +5,12 @@ Every setting lives in `AYARLAR.js`, and the studio writes the same settings int
 | Setting | Turkish name | Values | Default |
 |---|---|---|---|
 | `channel` | `kanal` | Your channel name, as in `kick.com/NAME`. A full kick.com link or `@NAME` also works | *(empty)* |
-| `theme` | `stil` | `glass` · `vivid` · `soft` · `cinema` · `neon` · `minimal` · `pastel` · `terminal` · `aurora` · `holo` · `ember` · `paper` · `retro` | `glass` |
+| `theme` | `stil` | `glass` · `vivid` · `soft` · `cinema` · `neon` · `minimal` · `pastel` · `terminal` · `aurora` · `holo` · `ember` · `paper` · `retro` · `sakura` · `forest` · `royal` · `sunset` · `frost` | `glass` |
 | `shape` | `sekil` | `pill` · `rounded` · `square` | `pill` |
 | `font` | `yaziTipi` | `inter` · `poppins` · `nunito` · `mono` | `inter` |
 | `language` | `dil` | `tr` · `en` · `both` · `es` · `pt` · `de` · `ar` | `both` |
 | `motion` | `animasyon` | `normal` · `low` · `off` | `normal` |
-| `accent` | `renk` | Accent color, hex (e.g. `#53fc18`) | `#53fc18` |
+| `accent` | `renk` | Accent color, hex (e.g. `#53fc18`). `aurora`, `holo`, `ember`, `sakura`, `forest`, `royal`, `sunset` and `frost` keep their own fill colors | `#53fc18` |
 | `customCss` | `ozelCss` | Custom CSS applied over the theme on every overlay, up to 2000 characters. A value with `url(`, `@import`, `@font-face`, `image-set` or a backslash is ignored as a whole | *(empty)* |
 | `streamerLabel` | `yayinciYazisi` | Label next to your name in chat (chat only) | `Streamer` |
 | `followerGoal` | `takipciHedefi` | Follower goal | `1000` |
