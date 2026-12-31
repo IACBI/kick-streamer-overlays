@@ -149,8 +149,8 @@ async function record(name, scene, chromePath, tmp, port) {
     });
 
     await send('Page.enable');
-    // The studio remembers its language; seed it so the image does not depend on the machine's locale.
-    if (scene.lang) await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kickOverlayStudio.arayuz', JSON.stringify({ lang: '${scene.lang}' })); } catch (e) {}` });
+    // The studio remembers its language; seed it, and the browser language the labels follow, so the image does not depend on the machine's locale.
+    if (scene.lang) await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kickOverlayStudio.arayuz', JSON.stringify({ lang: '${scene.lang}' })); } catch (e) {} Object.defineProperty(navigator, 'languages', { get: () => ['${scene.lang}'] });` });
     if (scene.scheme) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scene.scheme }] });
     await send('Emulation.setDeviceMetricsOverride', { width: scene.w, height: scene.h, deviceScaleFactor: 1, mobile: false });
     // Warm the font cache first, then load the stage again and record from its start.
@@ -209,6 +209,7 @@ async function record(name, scene, chromePath, tmp, port) {
       console.log('ok');
     }
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // Windows keeps the profile's files locked for a moment after Chrome has gone.
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 })().catch((e) => { console.error(e.message); process.exit(1); });

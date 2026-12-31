@@ -18,6 +18,7 @@ const SUB_TIMES_MAX = 500;
 const SAVE_DELAY_MS = 1000;
 const SAVE_RETRY_MS = 5000;
 const SAME_STREAM_MS = 2 * 60 * 1000;   // Kick's sources give slightly different start times for one stream
+const RESET_NEAR_MS = 10 * 60 * 1000;    // a dock reset this soon after the start still belongs to the new stream
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NAME_MAX = 60;
 
@@ -280,6 +281,12 @@ function createStats(opts) {
     if (startMs !== null && state.stream !== null && startMs <= state.stream + SAME_STREAM_MS) return false;
     const later = startMs !== null && startMs > state.since;
     if (!later && !event) return false;
+    // The numbers were started over by hand just after going live: they are this stream's already.
+    if (startMs !== null && !later && state.since - startMs < RESET_NEAR_MS) {
+      state.stream = startMs;
+      changed();
+      return false;
+    }
     const keep = later ? log.filter((e) => e.at >= startMs) : [];
     startOver(state.channel);
     state.stream = startMs === null ? state.since : startMs;

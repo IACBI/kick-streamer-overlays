@@ -131,8 +131,9 @@
   // The label names what the next press does, so there is no aria-pressed: "Resume, pressed" would say both.
   function renderPause(){ pauseBtn.textContent = paused ? L('dock.resume') : L('dock.pause'); }
 
+  const sending = new Set();   // buttons whose request still runs: a status check in between must not free them
   function setControls(on){
-    document.querySelectorAll('button').forEach((b) => { b.disabled = !on; });
+    document.querySelectorAll('button').forEach((b) => { b.disabled = !on || sending.has(b); });
   }
 
   async function call(path, method){
@@ -177,6 +178,7 @@
   async function send(path, btn){
     if (!reachable) return;
     const focused = document.activeElement === btn;   // a disabled button loses the keyboard focus
+    sending.add(btn);
     btn.disabled = true;
     try {
       const r = await call(path, 'POST');
@@ -187,7 +189,8 @@
     } catch (e) {
       say(L('dock.unreachable'), true);
     } finally {
-      btn.disabled = false;
+      sending.delete(btn);
+      btn.disabled = !reachable;
       if (focused && (!document.activeElement || document.activeElement === document.body)) btn.focus();
       health();
     }
@@ -244,7 +247,8 @@
   setControls(false);
   statusText.textContent = L('dock.checking');
   health();
-  healthTimer = setInterval(health, HEALTH_MS);
+  healthTimer = setInterval(() => { if (!document.hidden) health(); }, HEALTH_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) health(); });
   window.addEventListener('pagehide', () => { clearInterval(healthTimer); disarm(); });
 })();
 </script>

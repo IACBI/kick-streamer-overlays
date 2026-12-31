@@ -401,6 +401,19 @@ async function testDock() {
     eq(sent, ['/overlay?target=countdown&minutes=0&title='], 'sent');
   });
 
+  await check('dock: a status check does not free a button whose request still runs', async () => {
+    let answer;
+    const { p } = await dock(() => new Promise((resolve) => { answer = () => resolve({ status: 200, body: { ok: true, clients: 1 } }); }));
+    p.$('skip').click();
+    await p.clock.advance(1000);
+    p.$('replay').click();
+    const first = answer;
+    ok(p.$('skip').disabled && p.$('replay').disabled, 'both are off');
+    first();
+    await p.clock.advance(50);
+    ok(p.$('skip').disabled && !p.$('replay').disabled, 'only the answered one is free after the check that follows');
+  });
+
   await check('dock: the reset button looks armed only while it waits for the second press', async () => {
     const { p, sent } = await dock();
     const reset = p.$('st-reset');

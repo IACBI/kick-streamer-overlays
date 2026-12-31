@@ -635,6 +635,7 @@ function statusOf(port, p, headers) {
     check('cloudflaredFound: a found file, or cloudflared in a PATH folder; nothing found is false',
       T.cloudflaredFound({ PATH: '/usr/bin:/opt/cf' }, { platform: 'linux', delimiter: ':', exists: (p) => p === '/opt/cf/cloudflared' }) === true &&
       T.cloudflaredFound({ PATH: 'C:\\Windows;D:\\cf' }, { platform: 'win32', delimiter: ';', exists: (p) => p === 'D:\\cf\\cloudflared.exe' }) === true &&
+      T.cloudflaredFound({ PATH: 'D:\\cf' }, { platform: 'win32', delimiter: ';', exists: (p) => p === 'D:\\cf\\cloudflared.cmd' }) === false &&
       T.cloudflaredFound({ PATH: '/usr/bin' }, { platform: 'linux', delimiter: ':', exists: () => false }) === false &&
       T.cloudflaredFound({ RELAY_CLOUDFLARED: '/x/cf' }, { platform: 'linux', exists: () => false }) === false);
 
@@ -1396,6 +1397,14 @@ function statusOf(port, p, headers) {
       l.streamStarted(start);
       const kept = l.snapshot();
       check('stats: a start reported late keeps every event since then, not only the 20 recent ones', kept.totals.gifted === 30 && kept.totals.follows === 0 && kept.recent.length === 20, JSON.stringify(kept.totals));
+      const rl = mkClock();
+      const m = createStats({ now: rl.now, logger: quietLogger() });
+      const live = rl.now();
+      rl.advance(20000);
+      m.reset();
+      m.record({ kind: 'kicks', username: 'Luna', amount: 500 });
+      m.streamStarted(live, { event: true });
+      check('stats: a start reported just after a reset from the dock keeps what came in since', m.snapshot().totals.kicks === 500, JSON.stringify(m.snapshot().totals));
       check('stats: the first channel name changes nothing, nor does an empty one', l.setChannel('one') === false && l.setChannel('') === false && l.setChannel('one') === false && l.snapshot().totals.gifted === 30);
       check('stats: another channel starts from nothing', l.setChannel('two') === true && l.snapshot().totals.gifted === 0 && l.snapshot().recent.length === 0);
     }
@@ -1594,9 +1603,13 @@ function statusOf(port, p, headers) {
     await eget(ep, '/settings/rev');
     check('settings: a syntax error in AYARLAR.js is logged once, with its line', lgs.warns.filter((x) => /AYARLAR\.js could not be read \(.+, line 3\)/.test(x)).length === 1, lgs.warns.join(' | '));
     check('settings: the channel stays until the file can be read again', JSON.parse((await eget(ep, '/health')).body).channel === 'other');
+    check('settings: GET /settings says that the file could not be read', JSON.parse((await eget(ep, '/settings')).body).unreadable === true && got.unreadable === false);
     clock.advance(600);
     const repair = await postJson('/settings', { settings: { channel: 'repaired' } });
     check('settings: a save replaces a broken AYARLAR.js and keeps it as the backup', repair.status === 200 && savedNow().channel === 'repaired' && fsx.readFileSync(path.join(cfg, 'AYARLAR.backup.js'), 'utf8') === brokenText, repair.body);
+    clock.advance(600);
+    await postJson('/settings', { settings: { channel: 'repaired', theme: 'holo' } });
+    check('settings: the broken file is still there after a second save', fsx.readFileSync(path.join(cfg, 'AYARLAR.broken.js'), 'utf8') === brokenText && (await get(ep, '/AYARLAR.broken.js')).status === 401);
     fsx.writeFileSync(pubPath, 'window.KICK_OVERLAY_AYARLAR = { channel: "a", apiBase: "https://api.example", tokenBase: "https://id.example", relayAddress: "http://127.0.0.1:9999" };\n');
     clock.advance(600);
     await postJson('/settings', { settings: { channel: 'b' } });

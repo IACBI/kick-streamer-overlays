@@ -123,7 +123,7 @@
   const elTitle = document.getElementById('title');
   const elNote = document.getElementById('note');
   const reduceMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  const tweenMs = S.animasyon === 'off' || (reduceMq && reduceMq.matches) ? 0 : 700;
+  const tweenMs = S.animasyon !== 'normal' || (reduceMq && reduceMq.matches) ? 0 : 700;
   const STALE_AFTER = 3;          // failed polls in a row before the numbers count as out of date
   const PEAK_KEY = 'ko:peak:' + S.kanal;
   // Kick's public channel data can lag a start or end by a minute or more, so for a while after a relay event

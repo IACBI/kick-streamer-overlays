@@ -91,7 +91,7 @@
   var HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
   // https anywhere, or plain http only for loopback (local mock servers and tests).
   var CLOCK_RE = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/;
-  var URL_RE = /^(https:\/\/\S+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?)$/i;
+  var URL_RE = /^(https:\/\/\S+|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/\S*)?)$/i;
 
   function asStr(v, d, max) {
     if (typeof v !== 'string') return d;

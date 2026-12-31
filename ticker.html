@@ -33,6 +33,9 @@
   }
   /* Ellipsis only works on a block that holds the text, not on the flex container, so the text sits in its own box. */
   .tk-text { display: block; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* The script measures the text right after switching to the smaller wrapped size, so that size must not ease in: the
+     shared rules for low and reduced motion give every element a transition. */
+  .tk-text, .tk-text * { transition: none !important; }
   .tk-text.ko-marquee { text-align: start; }
   /* The scroll follows the text, not the page: an Arabic line in an English overlay is read from its start too. */
   html body.motion-normal .tk-text.ko-marquee > span { animation-name: var(--mq-name, ko-marquee); }

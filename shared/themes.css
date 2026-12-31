@@ -702,7 +702,7 @@ body.theme-paper .ko-stat svg { filter: none; }
 }
 .ko-sep-v { width: 1px; height: 18px; background: var(--surface-border); }
 /* A full bar has no tip to mark. */
-body.theme-pastel .ko-bar.is-goal, body.theme-paper .ko-bar.is-goal, body.theme-frost .ko-bar.is-goal { --fill-glow: none; }
+body:not(.theme-neon) .ko-bar.is-goal { --fill-glow: none; }
 body.theme-pastel .ko-sep-v { background: rgb(31 41 55 / 22%); }   /* the white edge vanishes on the white panel */
 /* The ring in the text colour keeps the live dot visible when the accent is close to the panel (violet or red on
    dark, yellow on pastel). The pulse is a calm breath: a hard blink beside the numbers pulls the eye all stream. */

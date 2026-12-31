@@ -28,6 +28,6 @@ EXPOSE 8790
 
 # The studio page needs no key, so it doubles as a liveness probe.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q -O /dev/null http://127.0.0.1:8790/studio.html || exit 1
+  CMD wget -q -O /dev/null http://127.0.0.1:${RELAY_EVENTS_PORT}/studio.html || exit 1
 
 CMD ["node", "relay/server.js"]

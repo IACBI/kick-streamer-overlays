@@ -21,17 +21,24 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Fixed
 
 - Studio opened from the relay: Save stays off until your saved settings are in the form. When the relay was slow to answer, saving early replaced them with the defaults.
+- A typing error in a hand-edited `AYARLAR.js` is announced in the studio, and the broken file is kept as `AYARLAR.broken.js`. Before, the studio showed the defaults as if they were yours, and two saves removed the old settings for good.
 - After a change of channel, the old channel's followers, gifts, Kicks and last alert no longer stay on stream.
-- When Kick reports the start of a stream late, every event since the start is counted, not only the 20 most recent ones.
+- When Kick reports the start of a stream late, every event since the start is counted, not only the 20 most recent ones. Resetting the numbers from the dock right after going live no longer loses what comes in next.
 - When Kick asks the relay to wait, it waits for the whole time (up to 15 minutes), for subscriber counts too.
 - New Kick app credentials take effect at once, even while a request with the old ones is still running, and "Connect chat and alerts" recovers when Kick has revoked the token.
 - An info panel for another channel no longer shows the stream status of the relay's channel.
 - A setting saved in the moment an overlay was loading reaches that overlay as well.
-- Announcement bar: with animations low or off, a word longer than the bar, such as a link, is shown in full, page by page.
+- Announcement bar: with animations low or off, a word longer than the bar, such as a link, is shown in full, page by page, and long lines keep one text size instead of shrinking after they appear.
+- On Windows the relay no longer takes a `cloudflared.cmd` for an installed cloudflared, which it could not start.
+- Server mode: the studio shows the relay's own webhook address instead of asking for a tunnel, and waits for the access key before it asks the relay for anything.
+- Dock: a button stays off until its request has ended, and a hidden dock no longer asks the relay for its status. A dock link copied from the relay's studio follows the saved language.
+- A relay address on `[::1]` is accepted, as the documentation says.
+- Info panel: with low motion, the viewer count changes at once.
 - Horizontal chat in Arabic: older messages slide away from the new one instead of jumping over it.
 
 ### Security
 
+- The overlay port drops a request that takes longer than 10 seconds to arrive, as the webhook port already did.
 - The local servers of the two QA tools serve only the files the relay itself would serve, so a page open in a browser could not read the private settings files while they run.
 
 ## [3.3.2] - 2026-12-25

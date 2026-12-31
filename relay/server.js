@@ -706,9 +706,9 @@ function createRelay(opts) {
     if (p === '/settings/rev') return send(res, 200, { ok: true, rev: checkSettingsFile() });
     if (p === '/settings' && req.method === 'GET') {
       const rev = checkSettingsFile();
-      let settings = {};
-      try { settings = site.readPublic(); } catch (e) { o.logger.warn('AYARLAR.js could not be read:', e.message); }
-      return send(res, 200, { ok: true, settings, rev, credentials: api.hasCredentials() });
+      let settings = {}, unreadable = false;
+      try { settings = site.readPublic(); } catch (e) { unreadable = true; o.logger.warn('AYARLAR.js could not be read:', e.message); }
+      return send(res, 200, { ok: true, settings, unreadable, rev, credentials: api.hasCredentials() });
     }
     if (p === '/settings' || p === '/credentials') return handleSave(req, res, p);
     if (p === '/subscribe') return handleSubscribe(req, res);
@@ -746,6 +746,7 @@ function createRelay(opts) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache',
+      'X-Accel-Buffering': 'no',   // nginx would hold frames back until its buffer is full
       Connection: 'keep-alive'
     });
     res.write(': connected\n\n');
@@ -767,6 +768,9 @@ function createRelay(opts) {
       send(res, 500, { ok: false, error: 'internal' });
     });
   });
+  // In server mode this port takes the webhooks too. An open event stream is not affected: its request has long ended.
+  events.requestTimeout = 10000;
+  events.headersTimeout = 8000;
   events.maxHeadersCount = 50;
 
   function listen(server, port, host) {
