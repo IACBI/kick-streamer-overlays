@@ -5,7 +5,7 @@ Free OBS overlays for [Kick](https://kick.com): goal bars, a viewer and uptime p
 
 [![CI](https://github.com/IACBI/kick-streamer-overlays/actions/workflows/ci.yml/badge.svg)](https://github.com/IACBI/kick-streamer-overlays/actions/workflows/ci.yml) ![License](https://img.shields.io/badge/license-MIT-53fc18) ![OBS](https://img.shields.io/badge/OBS-Browser%20source-111) ![Themes](https://img.shields.io/badge/themes-18-7c3aed) ![Overlays](https://img.shields.io/badge/overlays-12-0ea5e9)
 
-<p align="center"><img src="screenshots/hero.png" alt="Goal bars, a countdown, an announcement bar, an info panel and chat in one theme family" width="860"></p>
+<p align="center"><img src="screenshots/hero.png" alt="Goal bars, a countdown, an announcement bar, an info panel and chat, each in one of the themes" width="860"></p>
 
 **Read this in:** [English](#english) · [Türkçe](#turkce)
 
