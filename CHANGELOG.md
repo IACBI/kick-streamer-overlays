@@ -4,6 +4,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-31
+
 ### Added
 
 - Five themes, 18 in all: `sakura` (plum and rose), `forest` (moss and old gold), `royal` (ink violet with gold lines), `sunset` (violet to amber) and `frost` (a cool light look). Each has its own palette on every overlay.
