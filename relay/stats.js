@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RECENT_MAX = 20;
+const LOG_MAX = 2000;             // events kept in memory to count again when a stream start is reported late
 const TOP_MAX = 10;
 const USERS_MAX = 5000;            // leaderboard entries per stream; past this, new names are not added
 const SUB_WINDOW_MS = 10 * 60 * 1000;   // the longest sub train window the overlay offers (trenSn max)
@@ -27,6 +28,7 @@ const nameOf = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().sli
 function emptyState(now) {
   return {
     since: now,
+    channel: '',     // the channel the numbers belong to
     stream: null,    // start time of the stream the numbers were last started over for
     totals: { follows: 0, subs: 0, gifted: 0, kicks: 0 },
     latest: { follow: null, sub: null, gift: null, kicks: null },
@@ -44,6 +46,7 @@ function fromSaved(raw, now) {
   const s = emptyState(now);
   if (!raw || typeof raw !== 'object') return s;
   if (num(raw.since, 0) !== null && raw.since <= now) s.since = raw.since;
+  if (typeof raw.channel === 'string') s.channel = raw.channel.slice(0, 40);
   if (num(raw.stream, 0) !== null && raw.stream <= now + DAY_MS) s.stream = raw.stream;
   for (const k of Object.keys(s.totals)) if (raw.totals && num(raw.totals[k], 0) !== null) s.totals[k] = raw.totals[k];
   for (const k of Object.keys(s.latest)) {
@@ -109,6 +112,7 @@ function createStats(opts) {
       if (e.code !== 'ENOENT') o.logger.warn(`Stream stats file could not be read (${e.message}); starting from zero.`);
     }
   }
+  let log = state.recent.slice().reverse();   // oldest first; the 20 recent entries alone would lose a busy start
   let saveTimer = null;
   let dirty = false;      // nothing is written until something changed, so a relay that saw no event leaves no files
   let failing = false;    // one warning per run of failed saves, not one per retry
@@ -221,6 +225,8 @@ function createStats(opts) {
     if (e.kind === 'kicks') { t.kicks += e.amount; bump(state.kickers, e.name, 'amount', e.amount); }
     if (e.kind === 'sub' || e.kind === 'gift') state.subTimes = trainTimes(state.subTimes, e.at);
     state.latest[e.kind] = e;
+    log.push(e);
+    if (log.length > LOG_MAX) log.shift();
     state.recent.unshift(e);
     if (state.recent.length > RECENT_MAX) state.recent.length = RECENT_MAX;
   }
@@ -235,10 +241,30 @@ function createStats(opts) {
 
   /** Starts the numbers over (the dock's reset). */
   function reset() {
-    const stream = state.stream;
-    state = emptyState(o.now());
+    const { stream, channel } = state;
+    startOver(channel);
     state.stream = stream;
     changed();
+  }
+
+  function startOver(channel) {
+    state = emptyState(o.now());
+    state.channel = channel;
+    log = [];
+  }
+
+  /**
+   * Says which channel the numbers belong to. Another channel's followers and gifts must not stay on stream, so a
+   * change starts them over; returns whether it did. An empty name (no channel saved yet) changes nothing.
+   * @param {string} channel
+   */
+  function setChannel(channel) {
+    if (!channel || channel === state.channel) return false;
+    const other = state.channel !== '';
+    if (other) startOver(channel);
+    else state.channel = channel;
+    if (other) changed();
+    return other;
   }
 
   /**
@@ -254,8 +280,8 @@ function createStats(opts) {
     if (startMs !== null && state.stream !== null && startMs <= state.stream + SAME_STREAM_MS) return false;
     const later = startMs !== null && startMs > state.since;
     if (!later && !event) return false;
-    const keep = later ? state.recent.filter((e) => e.at >= startMs).reverse() : [];
-    state = emptyState(o.now());
+    const keep = later ? log.filter((e) => e.at >= startMs) : [];
+    startOver(state.channel);
     state.stream = startMs === null ? state.since : startMs;
     keep.forEach(count);
     changed();
@@ -265,7 +291,7 @@ function createStats(opts) {
   /** True once anything was counted this stream. */
   function hasData() { return state.recent.length > 0; }
 
-  return { record, reset, streamStarted, snapshot, flush, stop, hasData, labels: () => labels(snapshot()) };
+  return { record, reset, setChannel, streamStarted, snapshot, flush, stop, hasData, labels: () => labels(snapshot()) };
 }
 
 module.exports = { createStats, SUB_WINDOW_MS, RECENT_MAX, TOP_MAX };

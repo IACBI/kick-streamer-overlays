@@ -307,6 +307,23 @@ async function testStudio() {
     eq(s.$('kaydet-durum').textContent, s.$('toast').textContent, 'the saved message stays');
   });
 
+  await check('studio on the relay: nothing can be saved before the saved settings are in the form', async () => {
+    let up = false;
+    const s = await openStudio({
+      served: 'http://127.0.0.1:8790',
+      route: (c) => (c.method === 'POST' ? { ok: true } : up && c.url.endsWith('/settings') ? { ok: true, settings: { kanal: 'someone' } } : null)
+    });
+    const posts = () => s.calls.filter((c) => c.method === 'POST').length;
+    ok(s.$('relayKaydet').disabled && s.$('relayKaydetCubuk').disabled, 'both save buttons are off');
+    ok(/could not be read/.test(s.$('kaydet-durum').textContent), s.$('kaydet-durum').textContent);
+    s.$('relayKaydet').click();
+    eq(posts(), 0, 'the defaults are not sent');
+    up = true;
+    await s.clock.advance(3000);
+    await flush();
+    eq([s.field('kanal').value, s.$('relayKaydet').disabled, s.$('kaydet-durum').textContent], ['someone', false, ''], 'loaded on the next try');
+  });
+
   await check('AYARLAR.js lists every public setting, each at its default', () => {
     const box = {};
     box.window = box;

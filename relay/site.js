@@ -181,8 +181,11 @@ function createSite(o) {
       return true;
     }
     if (pathname === '/' + PUBLIC_FILE) {
+      // The revision goes along (taken before the file is read), so a page notices a save made while it was loading.
+      const rev = settingsRev();
       let text;
       try { text = fs.readFileSync(publicFile(), 'utf8'); } catch (e) { text = 'window.KICK_OVERLAY_AYARLAR = window.KICK_OVERLAY_AYARLAR || {};\n'; }
+      text += `\nwindow.KICK_SETTINGS_REV = ${rev};\n`;
       sendText(req, res, 200, 'text/javascript; charset=utf-8', text);
       return true;
     }

@@ -437,6 +437,7 @@ function statusOf(port, p, headers) {
     check('normalizeEvent: arrays and null bodies are rejected', W.normalizeEvent('chat.message.sent', []) === null && W.normalizeEvent('moderation.banned', null) === null);
     const CFG = require(path.join(__dirname, '..', 'relay', 'config.js'));
     check('normalizeSlug follows the kanal rules', CFG.normalizeSlug('  https://kick.com/@Foo_Bar/videos ') === 'foo_bar' && CFG.normalizeSlug('@Name') === 'name' && CFG.normalizeSlug('kick.com/ABC') === 'abc' && CFG.normalizeSlug('x'.repeat(60)).length === 40, CFG.normalizeSlug('  https://kick.com/@Foo_Bar/videos '));
+    check('normalizeSlug ends at a space, as in the overlays', CFG.normalizeSlug('example extra') === 'example', CFG.normalizeSlug('example extra'));
     const fs = require('fs');
     const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ko-relay-cfg-'));
     fs.writeFileSync(path.join(tmp, 'AYARLAR.js'), 'window.KICK_OVERLAY_AYARLAR = { kanal: "FromFile" };');
@@ -1012,6 +1013,10 @@ function statusOf(port, p, headers) {
     clock.advance(16000);
     const rate = await eget(ep, '/subscribers?slug=iacbi');
     check('/subscribers: upstream 429 gives 429 {error:"rate"} with Retry-After', rate.status === 429 && JSON.parse(rate.body).error === 'rate' && rate.headers['retry-after'] === '9', `ra=${rate.headers['retry-after']}`);
+    const asked = mock.hits.channels;
+    const held = await eget(ep, '/subscribers?slug=other');
+    check('/subscribers: during the wait Kick is not asked again, for any channel', held.status === 429 && held.headers['retry-after'] === '9' && mock.hits.channels === asked, `status=${held.status} ra=${held.headers['retry-after']}`);
+    clock.advance(10000);
     mock.channelsMode = '500';
     const up = await eget(ep, '/subscribers?slug=iacbi');
     check('/subscribers: upstream 5xx gives 502 {error:"upstream"}', up.status === 502 && JSON.parse(up.body).error === 'upstream');
@@ -1381,6 +1386,19 @@ function statusOf(port, p, headers) {
     check('stats: recent events are capped at 20', st.snapshot().recent.length === 20);
     const lab = st.labels();
     check('stats: label texts for OBS Text sources', lab['latest-follower.txt'] === 'f29' && lab['top-gifter.txt'] === 'alex (7)' && lab['top-kicks.txt'] === 'Noah (550)' && lab['subs-total.txt'] === '12' && lab['latest-gifter.txt'] === 'Anonymous', JSON.stringify(lab));
+    {
+      const lc = mkClock();
+      const l = createStats({ now: lc.now, logger: quietLogger() });
+      l.record({ kind: 'follow', username: 'before' });
+      lc.advance(5000);
+      const start = lc.now();
+      for (let i = 0; i < 30; i++) { lc.advance(100); l.record({ kind: 'gift', username: 'g' + i, count: 1 }); }
+      l.streamStarted(start);
+      const kept = l.snapshot();
+      check('stats: a start reported late keeps every event since then, not only the 20 recent ones', kept.totals.gifted === 30 && kept.totals.follows === 0 && kept.recent.length === 20, JSON.stringify(kept.totals));
+      check('stats: the first channel name changes nothing, nor does an empty one', l.setChannel('one') === false && l.setChannel('') === false && l.setChannel('one') === false && l.snapshot().totals.gifted === 30);
+      check('stats: another channel starts from nothing', l.setChannel('two') === true && l.snapshot().totals.gifted === 0 && l.snapshot().recent.length === 0);
+    }
     st.reset();
     snap = st.snapshot();
     check('stats: reset starts every number over', !st.hasData() && snap.totals.kicks === 0 && snap.topGifters.length === 0 && snap.recent.length === 0);
@@ -1396,6 +1414,11 @@ function statusOf(port, p, headers) {
     a.record({ kind: 'follow', username: 'Mia' });
     a.flush();
     check('stats: the state file and the label files are written', fs.existsSync(file) && fs.readFileSync(path.join(labelsDir, 'top-kicks.txt'), 'utf8') === 'Luna (300)' && fs.readFileSync(path.join(labelsDir, 'latest-follower.txt'), 'utf8') === 'Mia' && !fs.existsSync(file + '.tmp'));
+    a.setChannel('one');
+    a.record({ kind: 'follow', username: 'Kim' });
+    a.flush();
+    const moved = createStats({ file, logger: quietLogger() });
+    check('stats: the channel is saved too, so a change made while the relay was off is noticed', moved.setChannel('one') === false && moved.hasData() && moved.setChannel('two') === true && !moved.hasData());
     const b = createStats({ file, logger: quietLogger() });
     check('stats: a restarted relay picks up the saved numbers', b.hasData() && b.snapshot().totals.kicks === 300 && b.snapshot().topKicks[0].name === 'Luna');
     fs.writeFileSync(file, JSON.stringify({ since: 'x', totals: { follows: -5, kicks: 1.5, subs: 2 }, recent: [{ kind: 'follow', name: '<b>x</b>'.repeat(30), at: 1 }, { kind: 'nope', name: 'y', at: 1 }, 7], gifters: { a: { name: 'Al', count: 'many' }, b: { name: 'Bo', count: 3 } }, latest: { follow: 'x' } }));
@@ -1529,11 +1552,17 @@ function statusOf(port, p, headers) {
     check('settings: values are normalized, unknown keys and unsafe CSS are dropped, defaults are left out',
       w.channel === 'some_channel' && w.theme === 'neon' && w.followerGoal === 5000 && w.refreshSeconds === 10 && !('bilinmeyen' in w) && !('customCss' in w) && !('shape' in w) && !('kanal' in w), JSON.stringify(w));
     check('settings: the file is plain data (one assignment, no code)', /^\/\/[^\n]*\n\/\/[^\n]*\nwindow\.KICK_OVERLAY_AYARLAR = \{[\s\S]*\};\n$/.test(file));
+    r.stats.record({ kind: 'follow', username: 'fan-of-some-channel' });
+    await eget(ep, '/test-alert?kind=follow', 'POST');
+    const served = await get(ep, '/AYARLAR.js');
+    check('settings: the served AYARLAR.js carries its revision', readWindow(served.body, 'KICK_SETTINGS_REV') === JSON.parse((await eget(ep, '/settings/rev')).body).rev);
     const got = JSON.parse((await eget(ep, '/settings')).body);
     check('settings: GET /settings returns what was saved, with English names', got.ok && got.settings.channel === 'some_channel' && got.credentials === true);
     clock.advance(600);
     const eng = JSON.parse((await postJson('/settings', { settings: { channel: 'english_name', theme: 'holo' } })).body);
     check('settings: English names are accepted in a save too', eng.ok && eng.channel === 'english_name');
+    const after = JSON.parse((await eget(ep, '/health')).body);
+    check('settings: another channel starts with no numbers and no alert to replay', r.stats.snapshot().totals.follows === 0 && after.lastAlert === null, JSON.stringify(after.lastAlert));
     await sleep(20);
     const rev1 = JSON.parse((await eget(ep, '/settings/rev')).body).rev;
     check('settings: the revision changes after a save', rev1 !== rev0 && rev1 > 0);
@@ -1846,6 +1875,42 @@ function statusOf(port, p, headers) {
     };
   }
 
+  console.log('\n== relay: the app token follows the credentials');
+  {
+    const { createKickApi } = require(path.join(__dirname, '..', 'relay', 'kick-api.js'));
+    const { ensureSubscriptions } = require(path.join(__dirname, '..', 'relay', 'subscribe.js'));
+    const json = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => body });
+    let creds = { id: 'old', secret: 's' };
+    const waiting = [];
+    const api = createKickApi({ credentials: () => creds, fetchImpl: (url, init) => new Promise((resolve) => {
+      const id = new URLSearchParams(init.body).get('client_id');
+      waiting.push({ id, done: () => resolve(json(200, { access_token: 'token-of-' + id, expires_in: 3600 })) });
+    }) });
+    const first = api.token();
+    creds = { id: 'new', secret: 's' };
+    api.clearToken();
+    const second = api.token();
+    check('token: credentials saved while a request runs get a request of their own', waiting.map((w) => w.id).join() === 'old,new', waiting.map((w) => w.id).join());
+    waiting[waiting.length - 1].done();
+    await second;
+    waiting[0].done();
+    await first;
+    check('token: the late answer for the old credentials is not kept', (await api.token()).token === 'token-of-new' && waiting.length === 2);
+
+    let seq = 0, valid = 'tok-2';
+    const used = [];
+    const kickFetch = async (url, init) => {
+      if (String(url).endsWith('/oauth/token')) return json(200, { access_token: 'tok-' + (++seq), expires_in: 3600 });
+      const tok = init.headers.Authorization.slice(7);
+      used.push(new URL(url).pathname.split('/').pop() + ':' + tok);
+      if (tok !== valid) return json(401, {});
+      return String(url).includes('/channels') ? json(200, { data: [{ broadcaster_user_id: 7 }] }) : json(200, { data: [] });
+    };
+    const app = createKickApi({ credentials: { id: 'a', secret: 'b' }, fetchImpl: kickFetch });
+    const res = await ensureSubscriptions({ api: app, slug: 'iacbi', fetchImpl: kickFetch, list: true }).catch((e) => e);
+    check('subscribe: a token Kick no longer accepts is replaced for the subscription calls too', res.broadcasterId === '7' && used.join() === 'channels:tok-1,channels:tok-2,subscriptions:tok-2', `${res.message || ''} ${used.join()}`);
+  }
+
   console.log('\n== relay: one event from two feeds');
   {
     // Each order starts with a fresh relay: the first id seen on both feeds changes how the rest is matched.
@@ -1935,6 +2000,12 @@ function statusOf(port, p, headers) {
     const c = await bothFeeds({ statsFile, streamCheckMs: 15, clock: b.clock, world: b.world });
     for (let i = 0; i < 2; i++) await lookAgain(c);
     check('stream: a relay restarted mid-stream keeps the numbers', starts(c) === 0 && follows(c) === 1);
+    const moved = await bothFeeds({ statsFile: path.join(dir, 'moved.json'), clock: mkClock(), world: kickWorld() });
+    moved.r.stats.record({ kind: 'follow', username: 'fan' });
+    moved.r.stop();
+    const movedTo = await bothFeeds({ statsFile: path.join(dir, 'moved.json'), channelSlug: 'other', clock: moved.clock, world: moved.world });
+    check('stats: a relay started for another channel does not show the old numbers', follows(moved) === 1 && follows(movedTo) === 0);
+    movedTo.r.stop();
     await c.webhook('livestream.status.updated', { is_live: true, title: 'T', started_at: new Date(startAt).toISOString() });
     check('stream: and still knows which stream they belong to', follows(c) === 1);
 

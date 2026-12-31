@@ -340,6 +340,20 @@ async function offlineChecks() {
   await tk2.shot('ticker.png');
   await tk2.close();
 
+  // One word longer than the two lines: every part of it has to come up, page by page.
+  const word = 'https://example.com/' + 'abcdefghij'.repeat(30) + '/end';
+  const tk3 = await openPage('ticker.html', '?motion=low&duyuruSn=3&duyuruMetinleri=' + encodeURIComponent(word), [760, 80]);
+  await settled(() => tk3.eval(`document.getElementById('line').textContent`), (v) => !!v);
+  const pages = [];
+  for (let i = 0; i < 80 && pages.join('') !== word; i += 1) {
+    const now = await tk3.eval(`({ t: document.getElementById('line').textContent, cut: document.getElementById('txt').scrollHeight - document.getElementById('txt').clientHeight })`);
+    if (now.t && now.t !== pages[pages.length - 1]) pages.push(now.t);
+    if (now.cut > 10) break;
+    await sleep(250);
+  }
+  check('ticker: a word longer than the bar is shown in pages, whole', pages.length > 1 && pages.join('') === word, pages.map((x) => x.length).join());
+  await tk3.close();
+
   const al = await openPage('alerts.html', '', [640, 200]);
   await sleep(1500);
   const alInfo = await al.eval(`({ hint: !!document.querySelector('.ko-hint'), cards: document.querySelectorAll('.ko-alert').length, title: (document.querySelector('.ko-alert-title') || {}).textContent || '' })`);
@@ -390,6 +404,21 @@ async function offlineChecks() {
   check('chat: horizontal layout has no unexpected errors', unexpected(row.logs).length === 0, short(unexpected(row.logs)));
   await row.shot('chat-row.png');
   await row.close();
+
+  // In Arabic the newest message is on the left, so the older ones have to come from the left too.
+  for (const [lang, sign] of [['en', 1], ['ar', -1]]) {
+    const p = await openPage('chat.html', `?onizleme=1&sohbetYatay=1&dil=${lang}`, [1280, 80]);
+    const from = await settled(() => p.eval(`(() => {
+      if (!window.__slides) {
+        window.__slides = [];
+        const own = Element.prototype.animate;
+        Element.prototype.animate = function (frames, o) { if (frames[0].translate) window.__slides.push(parseFloat(frames[0].translate)); return own.call(this, frames, o); };
+      }
+      return window.__slides;
+    })()`), (v) => v.length > 0);
+    check(`chat: a horizontal row slides from the side of the new message (${lang})`, from.length > 0 && from.every((x) => Math.sign(x) === sign), JSON.stringify(from));
+    await p.close();
+  }
 
   const cssOk = await openPage('follower-bar.html', '?onizleme=1&ozelCss=' + encodeURIComponent('.ko-label { letter-spacing: 7px; }'), [520, 90]);
   await sleep(800);

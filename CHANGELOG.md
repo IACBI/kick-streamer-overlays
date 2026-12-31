@@ -18,6 +18,22 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - Studio: the look settings fit in fewer rows, the gap above the themes is gone, and the preview tabs line up with their title. The accent warning no longer shows for themes that bring their own fill.
 - Dock: inputs in one row line up when a label wraps, and section titles are larger.
 
+### Fixed
+
+- Studio opened from the relay: Save stays off until your saved settings are in the form. When the relay was slow to answer, saving early replaced them with the defaults.
+- After a change of channel, the old channel's followers, gifts, Kicks and last alert no longer stay on stream.
+- When Kick reports the start of a stream late, every event since the start is counted, not only the 20 most recent ones.
+- When Kick asks the relay to wait, it waits for the whole time (up to 15 minutes), for subscriber counts too.
+- New Kick app credentials take effect at once, even while a request with the old ones is still running, and "Connect chat and alerts" recovers when Kick has revoked the token.
+- An info panel for another channel no longer shows the stream status of the relay's channel.
+- A setting saved in the moment an overlay was loading reaches that overlay as well.
+- Announcement bar: with animations low or off, a word longer than the bar, such as a link, is shown in full, page by page.
+- Horizontal chat in Arabic: older messages slide away from the new one instead of jumping over it.
+
+### Security
+
+- The local servers of the two QA tools serve only the files the relay itself would serve, so a page open in a browser could not read the private settings files while they run.
+
 ## [3.3.2] - 2026-12-25
 
 ### Changed

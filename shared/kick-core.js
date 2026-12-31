@@ -270,7 +270,8 @@
   function watchSettings(base) {
     if (watching || typeof setInterval !== 'function' || !global.location || typeof global.location.reload !== 'function') return;
     watching = true;
-    var rev = null, busy = false;
+    // The relay adds the revision to the AYARLAR.js it serves; one that does not is asked for it.
+    var rev = typeof global.KICK_SETTINGS_REV === 'number' ? global.KICK_SETTINGS_REV : null, busy = false;
     function ask() {
       if (busy || (rev !== null && global.document && global.document.hidden)) return;
       busy = true;
@@ -284,7 +285,7 @@
         }
       });
     }
-    // The first answer is what this page loaded with, so it is asked for at once: a save a moment later still counts.
+    // Asked at once: without the number above, the first answer is taken for what this page loaded with.
     ask();
     setInterval(ask, SETTINGS_POLL_MS);
   }
@@ -1033,13 +1034,15 @@
   // ---- Official API (token required) ---------------------------------------
 
   var tokenCache = { value: null, expiresAt: 0 };
+  var tokenEra = 0;   // goes up when the token is dropped, so an answer asked for before that is not cached
 
-  function clearToken() { tokenCache = { value: null, expiresAt: 0 }; }
+  function clearToken() { tokenCache = { value: null, expiresAt: 0 }; tokenEra += 1; }
 
   // Client credentials grant. The secret goes in the form body, never in a URL. Never logged.
   async function appToken(s) {
     if (!hasCredentials(s)) return { ok: false, error: 'no-credentials' };
     if (tokenCache.value && Date.now() < tokenCache.expiresAt) return { ok: true, token: tokenCache.value };
+    var asked = tokenEra;
     var form = new URLSearchParams({
       grant_type: 'client_credentials',
       client_id: s.kickClientId,
@@ -1056,8 +1059,8 @@
     // expires_in is in seconds per RFC 6749; the docs do not state a unit. Fall back to 10 min.
     var ttl = Number(r.data.expires_in);
     if (!isFinite(ttl) || ttl <= 120) ttl = 600;
-    tokenCache = { value: r.data.access_token, expiresAt: Date.now() + (ttl - 60) * 1000 };
-    return { ok: true, token: tokenCache.value };
+    if (asked === tokenEra) tokenCache = { value: r.data.access_token, expiresAt: Date.now() + (ttl - 60) * 1000 };
+    return { ok: true, token: r.data.access_token };
   }
 
   async function officialChannel(s, token) {

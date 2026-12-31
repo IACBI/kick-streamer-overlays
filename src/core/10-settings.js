@@ -258,7 +258,8 @@
   function watchSettings(base) {
     if (watching || typeof setInterval !== 'function' || !global.location || typeof global.location.reload !== 'function') return;
     watching = true;
-    var rev = null, busy = false;
+    // The relay adds the revision to the AYARLAR.js it serves; one that does not is asked for it.
+    var rev = typeof global.KICK_SETTINGS_REV === 'number' ? global.KICK_SETTINGS_REV : null, busy = false;
     function ask() {
       if (busy || (rev !== null && global.document && global.document.hidden)) return;
       busy = true;
@@ -272,7 +273,7 @@
         }
       });
     }
-    // The first answer is what this page loaded with, so it is asked for at once: a save a moment later still counts.
+    // Asked at once: without the number above, the first answer is taken for what this page loaded with.
     ask();
     setInterval(ask, SETTINGS_POLL_MS);
   }

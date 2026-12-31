@@ -324,7 +324,9 @@
     if(rowGap < 0) rowGap = parseFloat(window.getComputedStyle(feed)[ROW ? 'columnGap' : 'rowGap']) || 0;
     const size = (el) => ROW ? el.offsetWidth : el.offsetHeight;
     const feedRect = feed.getBoundingClientRect();
-    const feedStart = ROW ? feedRect.left : feedRect.top;
+    // Older rows leave at the start of the feed: the top, or in a horizontal row the left (right in Arabic).
+    const rtl = ROW && document.documentElement.dir === 'rtl';
+    const past = (r) => rtl ? r.left - reach > feedRect.right : ROW ? r.right + reach < feedRect.left : r.bottom + reach < feedRect.top;
     let up = 0;                      // total size the added rows put after the old ones
     added.forEach(el => { up += size(el) + rowGap; });
     const goneSet = new Set(gone);
@@ -341,9 +343,8 @@
       if(goneSet.has(el)){ freed += drop.get(el); continue; }
       const d = up - freed;
       // Only rows that can be seen while they move are animated; the rest are above the mask.
-      const r = el.getBoundingClientRect();
-      if((ROW ? r.right : r.bottom) + reach < feedStart) break;
-      if(Math.abs(d) >= 0.5) jobs.push([el, d]);
+      if(past(el.getBoundingClientRect())) break;
+      if(Math.abs(d) >= 0.5) jobs.push([el, rtl ? -d : d]);
     }
 
     // ---- writes ----

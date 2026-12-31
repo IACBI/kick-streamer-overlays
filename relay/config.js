@@ -53,7 +53,7 @@ function readProblem(file, e) {
 function normalizeSlug(value) {
   let s = String(value == null ? '' : value).trim();
   s = s.replace(/^(?:https?:\/\/)?(?:www\.)?kick\.com\//i, '').replace(/^@/, '');
-  s = s.split(/[/?#]/)[0];
+  s = s.split(/[/?#\s]/)[0].replace(/^@/, '');
   return s.toLowerCase().slice(0, 40);
 }
 

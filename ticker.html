@@ -59,10 +59,9 @@
   .tk-bar.is-run { opacity: 1; animation: tk-run var(--tk-ms, 6000ms) linear forwards; }
   .tk-bar.is-run.is-hide { opacity: 0; }
   @keyframes tk-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-  body.motion-low .tk-msg, body.motion-low .tk-msg.is-out { transition-duration: .2s; }
   body.motion-off .tk-msg, body.motion-off .tk-msg.is-out { transition: none; }
   body.motion-low .tk-bar, body.motion-off .tk-bar { display: none; }
-  @media (prefers-reduced-motion: reduce) { .tk-msg, .tk-msg.is-out { transition-duration: .2s; } .tk-bar { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .tk-bar { display: none; } }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -103,7 +102,7 @@
   // How long the fade-out takes: the same token the stylesheet uses.
   function swapMs(){
     if (S.animasyon === 'off') return 0;
-    if (S.animasyon === 'low' || (reduceMq && reduceMq.matches)) return 200;
+    if (S.animasyon === 'low' || (reduceMq && reduceMq.matches)) return 250;   // shared/themes.css: every transition is .25s
     const v = window.getComputedStyle(document.documentElement).getPropertyValue('--ko-dur-out').trim();
     const ms = parseFloat(v) * (/ms$/.test(v) ? 1 : 1000);
     return Number.isFinite(ms) && ms > 0 ? ms : 350;
@@ -145,9 +144,23 @@
     marqueeMs = ms;
   }
 
+  // A word longer than the box (a pasted link) is cut into pieces that fit, or its end would never be shown.
+  function cutWord(word){
+    elLine.textContent = word;
+    if (!clipped()) return [word];
+    const chars = Array.from(word), out = [];
+    let from = 0;
+    for (let to = 1; to <= chars.length; to += 1) {
+      elLine.textContent = chars.slice(from, to).join('');
+      if (to - from > 1 && clipped()) { out.push(chars.slice(from, to - 1).join('')); from = to - 1; }
+    }
+    out.push(chars.slice(from).join(''));
+    return out;
+  }
+
   // Splits text into the longest word runs that fit in the two-line box.
   function paginate(text){
-    const words = text.split(/\s+/).filter(Boolean), out = [];
+    const words = text.split(/\s+/).filter(Boolean).flatMap(cutWord), out = [];
     let i = 0;
     while (i < words.length) {
       let lo = i + 1, hi = words.length, best = i + 1;

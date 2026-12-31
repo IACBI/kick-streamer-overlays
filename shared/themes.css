@@ -242,7 +242,6 @@ body.theme-aurora .ko-fill::after {
   inset: 0; width: auto; opacity: 1;
   background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 17%) 50%, transparent 65%);
   transform: translate3d(-100%, 0, 0);
-  will-change: transform;
   animation: ko-aurora-sweep 9s ease-in-out infinite;
 }
 /* The countdown track is thin and carries no text, so it can take the light end of the palette (as in the studio
@@ -277,7 +276,6 @@ body.theme-holo .ko-fill::before {
   content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 200%;
   background: linear-gradient(90deg, #2563eb, #7c3aed, #db2777, #d97706, #059669, #2563eb,
     #7c3aed, #db2777, #d97706, #059669, #2563eb);
-  will-change: transform;
   animation: ko-holo-drift 24s linear infinite;
 }
 @keyframes ko-holo-drift {
@@ -335,7 +333,7 @@ body.theme-paper {
   --surface: #fbf6ea;
   --surface-border: rgb(92 64 38 / 22%);
   --surface-boost: transparent;
-  --shadow: 0 1px 2px rgb(90 60 30 / 12%), 0 6px 18px rgb(90 60 30 / 12%);
+  --shadow: 0 1px 2px rgb(90 60 30 / 12%), 0 4px 14px rgb(90 60 30 / 13%);
   /* Light enough that the dark text keeps 4.5:1 even on violet and red. */
   --fill-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 36%, #fff), color-mix(in srgb, var(--accent) 60%, #fff));
   --fill-glow: inset -2px 0 0 rgb(43 33 24 / 40%);   /* as in pastel */

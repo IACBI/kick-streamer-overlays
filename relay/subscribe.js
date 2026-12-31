@@ -44,7 +44,10 @@ async function ensureSubscriptions(o) {
   if (!t.ok) throw fail(t.error === 'auth' ? 'auth' : 'upstream', t.error === 'auth' ? 'Kick rejected the app credentials.' : `could not get an access token (${t.error})`);
   const b = await o.api.broadcasterId(o.slug);
   if (!b.ok) throw fail(b.error === 'not-found' ? 'not-found' : 'upstream', b.error === 'not-found' ? `channel "${o.slug}" was not found` : `could not look up the channel (${b.error})`);
-  const auth = { Authorization: `Bearer ${t.token}`, Accept: 'application/json' };
+  // Asked for again: the lookup above replaces a token Kick no longer accepts.
+  const fresh = await o.api.token();
+  if (!fresh.ok) throw fail(fresh.error === 'auth' ? 'auth' : 'upstream', `could not get an access token (${fresh.error})`);
+  const auth = { Authorization: `Bearer ${fresh.token}`, Accept: 'application/json' };
   const existing = await call(`${apiBase}/public/v1/events/subscriptions?broadcaster_user_id=${encodeURIComponent(b.id)}`, { headers: auth }, o.fetchImpl);
   const have = subscribedEvents(existing);
   const items = existing && Array.isArray(existing.data) ? existing.data : [];

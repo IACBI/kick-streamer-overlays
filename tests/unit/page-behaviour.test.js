@@ -209,6 +209,17 @@ async function testPageRelayFrames() {
     eq(p.$('title').textContent, 'Newer title', 'Kick decides again after the hold');
   });
 
+  await check('info-panel: a panel for another channel does not follow the stream of the relay\'s channel', async () => {
+    for (const [relayChannel, streams] of [['x', 1], ['other', 0], [undefined, 1]]) {
+      const net = fakeNet((c) => (c.url.includes('/health')
+        ? jsonRes({ ok: true, channel: relayChannel, features: { live: true, channel: false } })
+        : jsonRes({ livestream: null })));
+      const p = openPage('info-panel.html', { settings: S(), fetch: net.fetch });
+      await p.clock.advance(100);
+      eq(p.sources.length, streams, 'relay channel ' + relayChannel);
+    }
+  });
+
   await check('info-panel: the peak tag leaves its corner to the status note and comes back with the data', async () => {
     let up = true;
     const net = fakeNet(() => (up ? jsonRes({ livestream: { is_live: true, viewer_count: 5, start_time: '2026-10-01 10:00:00' } }) : { status: 500, body: {} }));

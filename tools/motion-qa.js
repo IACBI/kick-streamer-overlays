@@ -45,6 +45,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
+const { resolveStatic } = require('../relay/site.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
@@ -152,13 +153,12 @@ function installExitHandlers() {
 
 // ---------------------------------------------------------------- server (static + mock relay)
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
-
 function startServer() {
   const clients = new Set();
   let port = 0;
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
+    // Only the mock relay answers other origins: a page opens its event stream on a <page>.localhost name.
     const cors = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
     if (u.pathname === '/health') { res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }); res.end('{"ok":true,"features":{}}'); return; }
     if (u.pathname === '/events') {
@@ -169,16 +169,15 @@ function startServer() {
       return;
     }
     if (u.pathname === '/AYARLAR.js') {
-      res.writeHead(200, { ...cors, 'Content-Type': MIME['.js'] });
+      res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'text/javascript; charset=utf-8' });
       res.end(`window.KICK_OVERLAY_AYARLAR = { relayAdresi: "http://127.0.0.1:${port}" };\n`);
       return;
     }
-    if (u.pathname === '/AYARLAR.local.js') { res.writeHead(200, { ...cors, 'Content-Type': MIME['.js'] }); res.end(''); return; }
-    const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
-    const file = path.resolve(ROOT, rel);
-    if (!file.startsWith(ROOT) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, cors); res.end('not found'); return; }
-    res.writeHead(200, { ...cors, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
-    fs.createReadStream(file).pipe(res);
+    // The relay's own allowlist, so the private settings files next to the pages cannot be read through this server.
+    const hit = resolveStatic(ROOT, u.pathname);
+    if (!hit || !fs.existsSync(hit.file) || !fs.statSync(hit.file).isFile()) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': hit.type });
+    fs.createReadStream(hit.file).pipe(res);
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
     port = server.address().port;

@@ -288,6 +288,8 @@
     if (stopRelay || !S.relayAdresi) return;
     const info = await K.relayInfo(S);
     if (stopRelay || !(info && info.features && info.features.live)) return;
+    // The relay reports the stream of its own channel only; a panel for another channel keeps to polling.
+    if (info.channel && info.channel !== S.kanal) return;
     stopRelay = K.connectRelay(S.relayAdresi + '/events', { onMessage: onRelay });
   }
 

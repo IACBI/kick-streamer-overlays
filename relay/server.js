@@ -34,7 +34,7 @@ const HEARTBEAT_MS = 20000;
 const CHANNEL_TTL_MS = 20 * 1000;
 const SUBS_TTL_MS = 15 * 1000;
 const CACHE_MAX = 20;
-const MAX_BLOCK_SEC = 120;
+const MAX_BLOCK_SEC = 15 * 60;          // Kick asks for minutes at most; asking sooner than it said only prolongs a block
 const RESOLVE_GAP_MS = 60 * 1000;
 const LIVE_RETRY_MS = 60 * 1000;          // the channel lookup for the live feed, when kick.com did not answer
 const DUP_MS = 2 * 60 * 1000;            // the live feed and a webhook may report the same event; the second is dropped
@@ -244,6 +244,7 @@ function createRelay(opts) {
   function channelChanged(before) {
     if (slugOption() === before) return;
     if (!o.broadcasterUserId) { broadcasterId = ''; resolveBroadcaster(); }
+    noteChannel();
     followLive();
   }
 
@@ -287,6 +288,14 @@ function createRelay(opts) {
   const statsNow = () => { try { return o.now(); } catch (e) { return Date.now(); } };
   const stats = createStats({ now: statsNow, file: o.statsFile, labelsDir: o.labelsDir, logger: o.logger });
   const statsFrame = () => `event: stats\ndata: ${JSON.stringify(stats.snapshot())}\n\n`;
+  // Another channel starts from nothing: its numbers, the alert the dock can replay, and the events waiting for a copy.
+  function noteChannel() {
+    if (!stats.setChannel(slugOption())) return;
+    lastAlert = null;
+    shownIds.clear();
+    waiting.clear();
+    statsChanged();
+  }
   let statsTimer = null;
   function statsChanged() {
     if (statsTimer) return;
@@ -503,6 +512,7 @@ function createRelay(opts) {
   // ---- /subscribers: official API with the app credentials held here ----
   const subsCache = new Map();         // slug -> { at, value }
   const subsInflight = new Map();
+  let subsBlockedUntil = -Infinity;
 
   async function handleSubscribers(res, slug) {
     if (!api.hasCredentials()) return send(res, 503, { ok: false, error: 'no-credentials' });
@@ -511,6 +521,7 @@ function createRelay(opts) {
       subsCache.delete(slug); subsCache.set(slug, hit);
       return send(res, 200, hit.value);
     }
+    if (o.now() < subsBlockedUntil) return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': String(Math.ceil((subsBlockedUntil - o.now()) / 1000)) });
     let p = subsInflight.get(slug);
     if (!p) {
       p = api.channels(slug).finally(() => subsInflight.delete(slug));
@@ -526,7 +537,11 @@ function createRelay(opts) {
     }
     if (r.error === 'no-credentials') return send(res, 503, { ok: false, error: 'no-credentials' });
     if (r.error === 'auth') return send(res, 401, { ok: false, error: 'auth' });
-    if (r.error === 'rate') return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': String(r.retryAfterSec || 60) });
+    if (r.error === 'rate') {
+      const sec = Math.min(r.retryAfterSec || 60, MAX_BLOCK_SEC);
+      subsBlockedUntil = o.now() + sec * 1000;
+      return send(res, 429, { ok: false, error: 'rate' }, { 'Retry-After': String(sec) });
+    }
     return send(res, 502, { ok: false, error: 'upstream' });
   }
 
@@ -626,6 +641,7 @@ function createRelay(opts) {
     fileConfig = null;
     api.clearToken();
     subsCache.clear();
+    subsBlockedUntil = -Infinity;
     if (!broadcasterId) resolveBroadcaster();
     o.logger.log(r.saved ? '  Kick app credentials saved from the studio.' : '  Kick app credentials removed from the studio.');
     o.onConfigChange('credentials');
@@ -782,6 +798,7 @@ function createRelay(opts) {
         streamTimer = setInterval(checkStream, o.streamCheckMs);
         streamTimer.unref();
       }
+      noteChannel();   // numbers saved for a channel that was changed while the relay was off
       const ready = Promise.all([chatReady() || resolveBroadcaster(), followLive()])
         .catch((e) => o.logger.error('channel lookup error:', e && e.message))
         .then(() => ({ chat: chatReady() }));

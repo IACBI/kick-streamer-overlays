@@ -991,19 +991,33 @@
     else if (box.textContent === t('save.dirty')) say(box, '', '');
   }
 
+  // Save stays off until the relay's settings are in the form: the defaults shown before that would replace them.
+  function allowSave(on) {
+    $('relayKaydet').disabled = $('relayKaydetCubuk').disabled = !on;
+  }
+
+  var LOAD_RETRY_MS = 3000;
   async function loadFromRelay() {
-    var firstRun = false;
+    var firstRun = false, loaded = false;
     try {
       var res = await fetch(K.relayUrl(window.location.origin + '/settings'), { cache: 'no-store' });
       var data = res.ok ? await res.json() : null;
       if (data && data.ok && data.settings && typeof data.settings === 'object') {
+        loaded = true;
         var saved = K.normalize(data.settings);
         writeForm(saved);
         // A relay that has no channel yet has never been set up; one that has keeps the label language it runs with.
         // The shipped AYARLAR.js spells the default language out, so the value is compared, not its presence.
         firstRun = !saved.kanal && saved.dil === K.normalize({}).dil;
       }
-    } catch (e) { /* relay busy or old: the form keeps its defaults */ }
+    } catch (e) { /* relay busy: tried again below */ }
+    if (!loaded) {
+      say($('kaydet-durum'), 'err', t('save.loadFail'));
+      setTimeout(loadFromRelay, LOAD_RETRY_MS);
+      return;
+    }
+    say($('kaydet-durum'), '', '');
+    allowSave(true);
     savedJson = JSON.stringify(currentSettings());
     // After the baseline: the relay does not hold this choice yet, and its links read only what it holds, so it
     // has to show as an unsaved change.
@@ -1658,6 +1672,7 @@
   fitPreview();
   checkUpdate();
   if (SELF) {
+    allowSave(false);
     loadFromRelay();
     refreshChecklist();
     setInterval(refreshChecklist, CHECK_MS);
