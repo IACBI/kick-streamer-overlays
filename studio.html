@@ -121,10 +121,6 @@
             <div id="sekil-secenekleri" class="st-seg-group"></div>
           </fieldset>
           <fieldset>
-            <legend data-i18n="f.dil"></legend>
-            <div id="dil-secenekleri" class="st-seg-group"></div>
-          </fieldset>
-          <fieldset>
             <legend data-i18n="f.animasyon"></legend>
             <div id="animasyon-secenekleri" class="st-seg-group"></div>
           </fieldset>
@@ -132,15 +128,18 @@
             <label class="st-label" for="yaziTipi" data-i18n="f.yaziTipi"></label>
             <select id="yaziTipi" name="yaziTipi"></select>
           </div>
-        </div>
-
-        <div class="st-field">
-          <span class="st-label" id="renk-label" data-i18n="f.renk"></span>
-          <div class="st-color-row">
-            <input id="renk" name="renk" type="color" value="#53fc18" aria-labelledby="renk-label" />
-            <input id="renkMetin" dir="ltr" type="text" maxlength="7" spellcheck="false" data-i18n-aria="f.renkHex" placeholder="#53fc18" />
+          <div class="st-field">
+            <span class="st-label" id="renk-label" data-i18n="f.renk"></span>
+            <div class="st-color-row">
+              <input id="renk" name="renk" type="color" value="#53fc18" aria-labelledby="renk-label" />
+              <input id="renkMetin" dir="ltr" type="text" maxlength="7" spellcheck="false" data-i18n-aria="f.renkHex" placeholder="#53fc18" />
+            </div>
+            <p class="st-warnline" id="renk-uyari" role="status" hidden></p>
           </div>
-          <p class="st-warnline" id="renk-uyari" role="status" hidden></p>
+          <fieldset class="st-wide">
+            <legend data-i18n="f.dil"></legend>
+            <div id="dil-secenekleri" class="st-seg-group"></div>
+          </fieldset>
         </div>
 
         <div class="st-checks">

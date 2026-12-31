@@ -1,5 +1,5 @@
   var ENUMS = {
-    stil: ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro'],
+    stil: ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro', 'sakura', 'forest', 'royal', 'sunset', 'frost'],
     sekil: ['pill', 'rounded', 'square'],
     yaziTipi: ['inter', 'poppins', 'nunito', 'mono'],
     dil: ['tr', 'en', 'both', 'es', 'pt', 'de', 'ar'],

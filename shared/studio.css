@@ -172,8 +172,8 @@ details.st-group > summary small { font-weight: 500; color: var(--st-muted); fon
 .st-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .st-field + .st-field { margin-top: 14px; }
 .st-grid > .st-field { margin-top: 0; }
-/* The font select ends the look grid. In one column it needs the fieldsets' bottom margin to clear the next field. */
-.st-grid > fieldset + .st-field:last-child { margin-bottom: 16px; }
+/* Inside a grid the gap does the spacing. */
+.st-grid > fieldset { margin-bottom: 0; }
 .st-wide { grid-column: 1 / -1; }
 .st-label { font-size: 14px; font-weight: 600; }
 .st-hint { font-size: 13px; color: var(--st-muted); }
@@ -250,9 +250,19 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .st-swatch[data-stil="paper"] i { background: #b45309; }
 .st-swatch[data-stil="retro"] { background: #0a0a0a; border-color: #2a2a2a; }
 .st-swatch[data-stil="retro"] i { height: 8px; margin-top: -4px; border-radius: 0; background: repeating-linear-gradient(90deg, #ffb000 0 4px, transparent 4px 8px); }
+.st-swatch[data-stil="sakura"] { background: #26101e; border-color: #6b3452; }
+.st-swatch[data-stil="sakura"] i { background: linear-gradient(90deg, #be185d, #f472b6); }
+.st-swatch[data-stil="forest"] { background: #0e1b14; border-color: #3c5a40; }
+.st-swatch[data-stil="forest"] i { background: linear-gradient(90deg, #3d7a4c, #d4bf62); }
+.st-swatch[data-stil="royal"] { background: #150e24; border-color: #8a7440; }
+.st-swatch[data-stil="royal"] i { background: linear-gradient(90deg, #6d3fc4, #8f66e0); box-shadow: 2px 0 0 #e7c873; }
+.st-swatch[data-stil="sunset"] { background: #1a112a; border-color: #6e4350; }
+.st-swatch[data-stil="sunset"] i { background: linear-gradient(90deg, #7c3aa8, #e0567a 50%, #f2a552); }
+.st-swatch[data-stil="frost"] { background: linear-gradient(180deg, #ffffff, #e9f2f9); border-color: #b5cde0; }
+.st-swatch[data-stil="frost"] i { background: linear-gradient(90deg, #a9d3f0, #5ba7dc); }
 /* On the light studio the pale swatches would melt into the card, so they get a visible edge. */
 @media (prefers-color-scheme: light) {
-  .st-swatch[data-stil="pastel"], .st-swatch[data-stil="paper"] { border-color: #b9c1d3; }
+  .st-swatch[data-stil="pastel"], .st-swatch[data-stil="paper"], .st-swatch[data-stil="frost"] { border-color: #b9c1d3; }
 }
 
 /* ---- Buttons ---- */
@@ -281,6 +291,8 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .st-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgb(128 128 128 / 50%); flex: 0 0 auto; }
 
 .st-status { min-height: 1.5em; font-size: 14px; margin-top: 12px; color: var(--st-muted); }
+/* The look status is empty most of the time; the space for it opened a hole above the themes. */
+#lookStatus:empty { min-height: 0; margin-top: 0; }
 .st-status.is-ok { color: var(--st-ok); }
 .st-status.is-err { color: var(--st-err); }
 
@@ -316,7 +328,8 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 
 /* ---- Live preview ---- */
 .st-preview { min-width: 0; }
-.st-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 10px; scrollbar-width: thin; }
+/* The padding leaves room for the focus ring; the negative margin keeps the tabs in line with the title. */
+.st-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 0 -4px; padding: 4px 4px 10px; scrollbar-width: thin; }
 .st-tab {
   flex: 0 0 auto; min-height: 40px; padding: 0 14px; border: 1px solid var(--st-line-strong); border-radius: 999px;
   background: var(--st-raised); color: var(--st-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
@@ -426,7 +439,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
   .st-actions .st-btn { flex: 1 1 100%; }
   .st-color-row input[type="text"] { max-width: none; }
 }
-/* 13 themes leave one card alone in 2, 3 or 4 columns. Five columns (5, 5, 3) wherever the names still fit. */
+/* Five columns wherever the names still fit: 18 themes make rows of 5, 5, 5 and 3. */
 .st-themes-box { container-type: inline-size; }
 @container (min-width: 540px) {
   .st-themes { grid-template-columns: repeat(5, minmax(0, 1fr)); }

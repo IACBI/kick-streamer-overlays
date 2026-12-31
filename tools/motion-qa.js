@@ -19,7 +19,7 @@
  *   --out <dir>        output folder (required)
  *   --phase <list>     audit,perf,shots (default: all three)
  *   --overlays <list>  follower-bar,subscriber-bar,combined-bar,info-panel,chat,countdown,ticker (default: all)
- *   --themes <list>    themes for the audit and the per-theme perf sweep (default: all 13)
+ *   --themes <list>    themes for the audit and the per-theme perf sweep (default: all)
  *   --modes <list>     normal,low,off,reduced for the perf matrix (default: all four, on the glass theme)
  *   --throttle <n>     CPU throttling rate for perf runs, simulates OBS plus a game (default 4; a 1x baseline on glass is added unless --quick)
  *   --quick            shorter windows and fewer combinations
@@ -53,7 +53,7 @@ const arg = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 && argv[
 const list = (v, d) => (v ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : d);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const THEMES = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro'];
+const THEMES = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro', 'sakura', 'forest', 'royal', 'sunset', 'frost'];
 const MODES = ['normal', 'low', 'off', 'reduced'];
 const OVERLAYS = {
   'follower-bar': { file: 'follower-bar.html', size: [520, 90], goals: [1000], delta: [0] },

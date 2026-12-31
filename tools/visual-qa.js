@@ -45,7 +45,7 @@ const ONLY = list(argOf('--only', null));
 const GATE = flag('--gate');
 if (GATE && !MEASURE) { console.error('--gate needs the contrast data; drop --no-measure'); process.exit(2); }
 
-const THEMES_ALL = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro'];
+const THEMES_ALL = ['glass', 'vivid', 'soft', 'cinema', 'neon', 'minimal', 'pastel', 'terminal', 'aurora', 'holo', 'ember', 'paper', 'retro', 'sakura', 'forest', 'royal', 'sunset', 'frost'];
 const ACCENTS_ALL = [['#53fc18', 'green'], ['#ffd400', 'yellow'], ['#7c3aed', 'violet'], ['#e11d48', 'red']];
 const BGS_ALL = { light: '#f2f2f2', dark: '#101014', busy: 'busy' };
 const THEMES = list(argOf('--themes', null)) || THEMES_ALL;

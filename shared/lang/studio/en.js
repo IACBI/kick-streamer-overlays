@@ -368,7 +368,12 @@
         "holo": "Holo",
         "ember": "Ember",
         "paper": "Paper",
-        "retro": "Retro"
+        "retro": "Retro",
+        "sakura": "Sakura",
+        "forest": "Forest",
+        "royal": "Royal",
+        "sunset": "Sunset",
+        "frost": "Frost"
       },
       "sekil": {
         "pill": "Pill",

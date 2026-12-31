@@ -64,7 +64,7 @@
     { key: 'yaziTipi', note: 'Font: inter | poppins | nunito | mono' },
     { key: 'dil', note: 'Labels: tr | en | both | es | pt | de | ar  (both = "Takipçi / Follower")' },
     { key: 'animasyon', note: 'Motion: normal | low | off' },
-    { key: 'renk', note: "Accent color (hex). Used by every theme except pastel's fills." },
+    { key: 'renk', note: 'Accent color (hex). aurora, holo, ember, sakura, forest, royal, sunset and frost bring their own fill colors' },
     { key: 'yayinciYazisi', note: 'Label shown next to YOUR name in chat' },
     { key: 'takipciHedefi', note: "Follower goal and fallback count (used when Kick can't be reached)" },
     { key: 'takipciYedek' },
@@ -1199,6 +1199,8 @@
 
   // ---- Accent contrast ------------------------------------------------------
 
+  // These themes bring their own fill, so no accent can make the bar hard to see.
+  var OWN_PALETTE = ['aurora', 'holo', 'ember', 'sakura', 'forest', 'royal', 'sunset', 'frost'];
   // Approximate bar surfaces: pastel and paper are light, every other theme sits on a dark surface.
   var LIGHT_SURFACE = { pastel: '#ffffff', paper: '#fbf6ea' };
   var DARK_SURFACE = '#14171f';
@@ -1222,7 +1224,7 @@
     var warn = $('renk-uyari');
     var light = Object.prototype.hasOwnProperty.call(LIGHT_SURFACE, s.stil);
     var ratio = contrast(s.renk, light ? LIGHT_SURFACE[s.stil] : DARK_SURFACE);
-    var bad = light ? ratio < 1.6 : ratio < 3;
+    var bad = OWN_PALETTE.indexOf(s.stil) < 0 && (light ? ratio < 1.6 : ratio < 3);
     warn.hidden = !bad;
     warn.textContent = bad ? t(light ? 'warn.accentLight' : 'warn.accentDark', { theme: labelOf('stil', s.stil), ratio: ratio.toFixed(1) }) : '';
   }

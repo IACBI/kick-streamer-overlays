@@ -368,7 +368,12 @@
         "holo": "Holo",
         "ember": "Kor",
         "paper": "Kâğıt",
-        "retro": "Retro"
+        "retro": "Retro",
+        "sakura": "Sakura",
+        "forest": "Orman",
+        "royal": "Kraliyet",
+        "sunset": "Gün batımı",
+        "frost": "Ayaz"
       },
       "sekil": {
         "pill": "Kapsül",

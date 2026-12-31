@@ -4,6 +4,20 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- Five themes, 18 in all: `sakura` (plum and rose), `forest` (moss and old gold), `royal` (ink violet with gold lines), `sunset` (violet to amber) and `frost` (a cool light look). Each has its own palette on every overlay.
+
+### Changed
+
+- Goal bars: an even fill lit from above, with a crisp edge at the value. The dark band through the middle is gone.
+- Alerts arrive in order: the card, then its icon, then the lines one after another. In the pill shape the card has a smaller radius, so the text no longer runs into the curve.
+- Recent events: the icons sit on a quiet tint instead of five solid accent discs.
+- Info panel: the peak viewers and stream title tags use the panel's colours, so the live viewer count is what you see first.
+- Calmer loops: the live dot, the Ember tip, the Aurora sweep, the Holo drift and the info panel's eye move more slowly, and the flash at a new follower or a reached goal is softer.
+- Studio: the look settings fit in fewer rows, the gap above the themes is gone, and the preview tabs line up with their title. The accent warning no longer shows for themes that bring their own fill.
+- Dock: inputs in one row line up when a label wraps, and section titles are larger.
+
 ## [3.3.2] - 2026-12-25
 
 ### Changed

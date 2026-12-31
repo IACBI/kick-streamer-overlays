@@ -88,6 +88,14 @@ Open `studio.html` to try a change in every overlay at once. Every overlay also 
 5. Add it to the table in `docs/settings.md`, with its English name.
 6. Add a test to the matching `tests/unit/*.test.js`.
 
+## Adding a theme
+
+1. Add a `body.theme-<name>` block to `shared/themes.css`. It sets tokens only; start from `sakura` for a dark theme and `frost` for a light one. A light theme also joins the lists that name `theme-pastel`.
+2. Add the name to `stil` in `src/core/10-settings.js`, to the lists in `tools/visual-qa.js`, `tools/motion-qa.js` and `tools/record-previews.js`, and to the enum test in `tests/unit/pages.test.js`.
+3. Give it a swatch in `shared/studio.css` and a name in every `i18n/studio/<code>.json`. If it brings its own fill, add it to `OWN_PALETTE` in `shared/studio.js`; if it is light, to `LIGHT_SURFACE`.
+4. Run `npm run build:core`, `npm run build:lang` and `node tools/visual-qa.js --out <dir> --only main --gate --themes <name>`.
+5. List it in the README, `docs/settings.md` and `docs/themes.md`, then record `themes` and `gallery` again.
+
 ## Adding an overlay
 
 Copy the structure of `follower-bar.html`: shared head (with the `shared/lang/*.js` scripts before `kick-core.js`), `K.readSettings()`, `K.applyLook(S)`, a preview branch, and a setup hint when it needs a setting that is empty. Visible text comes from `K.t(S, 'key')`, with the key in every `i18n/overlay/<code>.json` (then `npm run build:lang`). Register it in `tests/unit/harness.js` (`OVERLAY_PAGES`), in the studio's previews, in `tools/visual-qa.js`, and in the README table.
